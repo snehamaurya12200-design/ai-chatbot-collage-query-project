@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: #ffffff;
+    color: #141414;
+  }
+}
+
+/* Soft warm golden-white ambient background image */
+.arobix-canvas-bg {
+  background-color: #ffffff;
+  background-image: url('/assets/aistudio/4598878979202221056_b00d0eb5.jpg');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+
+/* Soft ivory card gradient for the onboarding panel */
+.arobix-onboarding-bg {
+  background: linear-gradient(180deg, #faf7eb 0%, #f1ebd8 55%, #ebe1cb 100%);
+}
+
+/* Subtle floating phone/panel elevation */
+.arobix-panel-shadow {
+  box-shadow:
+    0 28px 64px -18px rgba(84, 74, 42, 0.16),
+    0 8px 24px -10px rgba(84, 74, 42, 0.08);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

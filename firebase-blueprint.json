@@ -1,0 +1,265 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Student or administrator account profile stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["student", "admin"] },
+        "department": { "type": "string", "maxLength": 80 },
+        "semester": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted administrator role lookup document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "QueryCategory": {
+      "title": "QueryCategory",
+      "description": "College query category definition with subtopics and suggested questions.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "bgColor": { "type": "string", "maxLength": 20 },
+        "isPublished": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["key", "title", "description", "isPublished", "updatedAt"]
+    },
+    "FaqItem": {
+      "title": "FaqItem",
+      "description": "Verified college FAQ entry curated by administrators.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "question": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "answer": { "type": "string", "minLength": 3, "maxLength": 4000 },
+        "sourceTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "isPublished": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "question", "answer", "sourceTitle", "isPublished", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CollegeNotice": {
+      "title": "CollegeNotice",
+      "description": "Official college notice, exam circular, or academic calendar update.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "noticeType": { "type": "string", "enum": ["Notice", "Exam Circular", "Academic Calendar", "Syllabus", "Department Info"] },
+        "body": { "type": "string", "minLength": 5, "maxLength": 8000 },
+        "effectiveDate": { "type": "string", "maxLength": 40 },
+        "sourceRef": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "isPublished": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "noticeType", "body", "sourceRef", "isPublished", "createdBy", "createdAt", "updatedAt"]
+    },
+    "KnowledgeDocument": {
+      "title": "KnowledgeDocument",
+      "description": "Uploaded college PDF or policy document metadata.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "docType": { "type": "string", "maxLength": 60 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "fileSize": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "chunkCount": { "type": "number" },
+        "isPublished": { "type": "boolean" },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "docType", "fileName", "fileSize", "chunkCount", "isPublished", "uploadedBy", "createdAt", "updatedAt"]
+    },
+    "DocumentChunk": {
+      "title": "DocumentChunk",
+      "description": "Searchable text chunk extracted from an uploaded college PDF document.",
+      "type": "object",
+      "properties": {
+        "docId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "chunkIndex": { "type": "number" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 6000 },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["docId", "docTitle", "category", "chunkIndex", "content", "isPublished", "createdAt"]
+    },
+    "ChatConversation": {
+      "title": "ChatConversation",
+      "description": "A student's saved chatbot conversation thread.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 40 },
+        "messageCount": { "type": "number" },
+        "lastMessagePreview": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "messageCount", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside a student conversation thread.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sender": { "type": "string", "enum": ["user", "ai"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 24000 },
+        "voiceLang": { "type": "string", "maxLength": 20 },
+        "mode": { "type": "string", "enum": ["normal", "exam"] },
+        "marksFormat": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "questionText": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "userId", "sender", "text", "createdAt"]
+    },
+    "StudyNote": {
+      "title": "StudyNote",
+      "description": "Saved exam-oriented answer or study note bookmarked by a student.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "question": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "answer": { "type": "string", "minLength": 1, "maxLength": 24000 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "course": { "type": "string", "maxLength": 60 },
+        "semester": { "type": "string", "maxLength": 40 },
+        "marksFormat": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "question", "answer", "createdAt"]
+    },
+    "StudentStudyMaterial": {
+      "title": "StudentStudyMaterial",
+      "description": "Syllabus PDF, notes, or question paper uploaded by a student for exam preparation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "docType": { "type": "string", "maxLength": 60 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "fileSize": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "chunkCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "docType", "fileName", "fileSize", "chunkCount", "createdAt"]
+    },
+    "StudentMaterialChunk": {
+      "title": "StudentMaterialChunk",
+      "description": "Searchable text chunk extracted from a student-uploaded study PDF.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "materialId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docTitle": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subject": { "type": "string", "maxLength": 80 },
+        "chunkIndex": { "type": "number" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 6000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "materialId", "docTitle", "chunkIndex", "content", "createdAt"]
+    },
+    "StudentQueryLog": {
+      "title": "StudentQueryLog",
+      "description": "Audit log of student queries for admin review and FAQ improvement.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 40 },
+        "question": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "grounded": { "type": "boolean" },
+        "sourceCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "question", "grounded", "sourceCount", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile records scoped to the owner or administrators."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/StudyNote" },
+      "description": "Saved study notes owned by the user."
+    },
+    "/users/{userId}/studyMaterials/{materialId}": {
+      "schema": { "$ref": "#/entities/StudentStudyMaterial" },
+      "description": "Student-uploaded study material PDFs."
+    },
+    "/users/{userId}/studyMaterials/{materialId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/StudentMaterialChunk" },
+      "description": "Searchable text chunks from student-uploaded study PDFs."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Administrator role registry."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/QueryCategory" },
+      "description": "College query categories."
+    },
+    "/faqs/{faqId}": {
+      "schema": { "$ref": "#/entities/FaqItem" },
+      "description": "Verified college FAQs."
+    },
+    "/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/CollegeNotice" },
+      "description": "Official college notices, exam circulars, and academic calendar items."
+    },
+    "/documents/{docId}": {
+      "schema": { "$ref": "#/entities/KnowledgeDocument" },
+      "description": "Uploaded PDF documents and metadata."
+    },
+    "/documents/{docId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/DocumentChunk" },
+      "description": "Extracted searchable text chunks from PDF documents."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/ChatConversation" },
+      "description": "Student chat conversation threads."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages belonging to a student chat conversation."
+    },
+    "/studentQueries/{queryId}": {
+      "schema": { "$ref": "#/entities/StudentQueryLog" },
+      "description": "Student query log entries visible to administrators."
+    }
+  }
+}
