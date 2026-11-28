@@ -11,7 +11,7 @@ import {
   handleApiParsePdf,
   handleApiPreflightAndOrigin,
   sendJson,
-} from './serverHandlers';
+} from './serverHandlers.js';
 
 dotenv.config();
 

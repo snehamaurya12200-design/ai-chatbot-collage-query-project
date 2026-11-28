@@ -1,8 +1,8 @@
 import crypto from 'crypto';
+import fs from 'fs';
 import type { IncomingMessage, ServerResponse } from 'http';
+import path from 'path';
 import { GoogleGenAI, Content, Part } from '@google/genai';
-import { extractText } from 'unpdf';
-import firebaseConfig from './firebase-applet-config.json';
 import {
   detectSearchStrategy,
   extractGoogleGroundingCitations,
@@ -11,7 +11,7 @@ import {
   SourceStrategy,
   WebSearchResultItem,
   WebSourceCitation,
-} from './serverWebSearch';
+} from './serverWebSearch.js';
 
 export type ApiRequest = IncomingMessage & {
   body?: unknown;
@@ -25,8 +25,33 @@ const MAX_JSON_BYTES = 18 * 1024 * 1024;
 const UNAVAILABLE_FALLBACK =
   "I couldn't find verified information about this in the college knowledge base. Please contact the college administration for confirmation.";
 
+let cachedFirebaseProjectId: string | null | undefined;
+
+function getFirebaseProjectId(): string | null {
+  if (cachedFirebaseProjectId !== undefined) return cachedFirebaseProjectId;
+  const envId = process.env.FIREBASE_PROJECT_ID?.trim();
+  if (envId) {
+    cachedFirebaseProjectId = envId;
+    return cachedFirebaseProjectId;
+  }
+  try {
+    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
+      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: unknown };
+      if (typeof parsed.projectId === 'string' && parsed.projectId.trim()) {
+        cachedFirebaseProjectId = parsed.projectId.trim();
+        return cachedFirebaseProjectId;
+      }
+    }
+  } catch {
+    // Ignore missing or unreadable Firebase config file in serverless runtimes
+  }
+  cachedFirebaseProjectId = null;
+  return null;
+}
+
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     throw new Error('MISSING_GEMINI_KEY');
   }
@@ -42,9 +67,25 @@ function getGeminiClient(): GoogleGenAI {
 
 export function sendJson(res: ApiResponse, statusCode: number, payload: Record<string, unknown>): void {
   if (res.writableEnded) return;
-  res.statusCode = statusCode;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.end(JSON.stringify(payload));
+  try {
+    if (!res.headersSent) {
+      res.statusCode = statusCode;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    }
+    res.end(JSON.stringify(payload));
+  } catch (serializeErr) {
+    if (!res.writableEnded) {
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      }
+      res.end('{"success":false,"error":"Internal response serialization error."}');
+    }
+    console.error(
+      'sendJson serialization error:',
+      serializeErr instanceof Error ? serializeErr.message : String(serializeErr)
+    );
+  }
 }
 
 export function applySecurityHeaders(res: ApiResponse): void {
@@ -201,7 +242,7 @@ async function verifyFirebaseIdTokenFromRequest(
     }
 
     const nowSec = Math.floor(Date.now() / 1000);
-    const projectId = firebaseConfig.projectId;
+    const projectId = getFirebaseProjectId();
     if (
       !projectId ||
       payload.aud !== projectId ||
@@ -227,21 +268,49 @@ async function verifyFirebaseIdTokenFromRequest(
 }
 
 async function readJsonBody(req: ApiRequest): Promise<Record<string, unknown>> {
-  if (req.body !== undefined) {
-    if (typeof req.body === 'object' && req.body !== null && !Buffer.isBuffer(req.body)) {
-      return req.body as Record<string, unknown>;
-    }
-    if (typeof req.body === 'string') {
+  let preParsed: unknown;
+  try {
+    preParsed = req.body;
+  } catch {
+    throw new InvalidJsonError();
+  }
+
+  if (preParsed !== undefined) {
+    if (Buffer.isBuffer(preParsed)) {
+      const raw = preParsed.toString('utf8').trim();
+      if (!raw) return {};
       try {
-        const parsed = JSON.parse(req.body);
-        if (typeof parsed === 'object' && parsed !== null) {
-          return parsed as Record<string, unknown>;
+        const parsed = JSON.parse(raw);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          throw new InvalidJsonError();
         }
-      } catch {
+        return parsed as Record<string, unknown>;
+      } catch (err) {
+        if (err instanceof InvalidJsonError) throw err;
         throw new InvalidJsonError();
       }
     }
-    return {};
+    if (typeof preParsed === 'object' && preParsed !== null) {
+      if (Array.isArray(preParsed)) {
+        throw new InvalidJsonError();
+      }
+      return preParsed as Record<string, unknown>;
+    }
+    if (typeof preParsed === 'string') {
+      const trimmed = preParsed.trim();
+      if (!trimmed) return {};
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          throw new InvalidJsonError();
+        }
+        return parsed as Record<string, unknown>;
+      } catch (err) {
+        if (err instanceof InvalidJsonError) throw err;
+        throw new InvalidJsonError();
+      }
+    }
+    throw new InvalidJsonError();
   }
 
   const chunks: Buffer[] = [];
@@ -673,29 +742,42 @@ function checkApiRateLimit(
   return true;
 }
 
-export async function handleApiHealth(req: ApiRequest, res: ApiResponse): Promise<void> {
-  if (!handleApiPreflightAndOrigin(req, res)) return;
-  if (req.method && req.method !== 'GET') {
-    res.setHeader('Allow', 'GET, OPTIONS');
-    return sendJson(res, 405, { success: false, error: 'Method not allowed. Use GET.' });
+function getErrorStatusCode(err: unknown): number | undefined {
+  if (typeof err === 'object' && err !== null && 'status' in err) {
+    const val = Number((err as { status?: unknown }).status);
+    if (Number.isFinite(val)) return val;
   }
-  const key = process.env.GEMINI_API_KEY;
-  sendJson(res, 200, {
-    success: true,
-    ok: true,
-    aiConfigured: Boolean(key && key !== 'MY_GEMINI_API_KEY'),
-  });
+  return undefined;
+}
+
+export async function handleApiHealth(req: ApiRequest, res: ApiResponse): Promise<void> {
+  try {
+    if (!handleApiPreflightAndOrigin(req, res)) return;
+    if (req.method && req.method !== 'GET') {
+      res.setHeader('Allow', 'GET, OPTIONS');
+      return sendJson(res, 405, { success: false, error: 'Method not allowed. Use GET.' });
+    }
+    const key = process.env.GEMINI_API_KEY?.trim();
+    sendJson(res, 200, {
+      success: true,
+      ok: true,
+      aiConfigured: Boolean(key && key !== 'MY_GEMINI_API_KEY'),
+    });
+  } catch (err: unknown) {
+    console.error('Health endpoint error:', err instanceof Error ? err.message : String(err));
+    sendJson(res, 500, { success: false, error: 'Health check failed unexpectedly.' });
+  }
 }
 
 export async function handleApiParsePdf(req: ApiRequest, res: ApiResponse): Promise<void> {
-  if (!handleApiPreflightAndOrigin(req, res)) return;
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST, OPTIONS');
-    return sendJson(res, 405, { success: false, error: 'Method not allowed. Use POST.' });
-  }
-  if (!checkApiRateLimit(req, res, 'pdf', 10, 60 * 1000)) return;
-
   try {
+    if (!handleApiPreflightAndOrigin(req, res)) return;
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST, OPTIONS');
+      return sendJson(res, 405, { success: false, error: 'Method not allowed. Use POST.' });
+    }
+    if (!checkApiRateLimit(req, res, 'pdf', 10, 60 * 1000)) return;
+
     await verifyFirebaseIdTokenFromRequest(req);
     const body = await readJsonBody(req);
     const { fileName, base64Data } = body as {
@@ -727,6 +809,7 @@ export async function handleApiParsePdf(req: ApiRequest, res: ApiResponse): Prom
       });
     }
 
+    const { extractText } = await import('unpdf');
     const extracted = await extractText(new Uint8Array(buffer), { mergePages: true });
     const rawText = typeof extracted.text === 'string' ? extracted.text.trim() : '';
 
@@ -787,45 +870,52 @@ export async function handleApiParsePdf(req: ApiRequest, res: ApiResponse): Prom
 }
 
 export async function handleApiChat(req: ApiRequest, res: ApiResponse): Promise<void> {
-  if (!handleApiPreflightAndOrigin(req, res)) return;
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST, OPTIONS');
-    return sendJson(res, 405, { success: false, error: 'Method not allowed. Use POST.' });
-  }
-  if (!checkApiRateLimit(req, res, 'chat', 25, 60 * 1000)) return;
-
   try {
+    if (!handleApiPreflightAndOrigin(req, res)) return;
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST, OPTIONS');
+      return sendJson(res, 405, { success: false, error: 'Method not allowed. Use POST.' });
+    }
+    if (!checkApiRateLimit(req, res, 'chat', 25, 60 * 1000)) return;
+
     const verifiedUser = await verifyFirebaseIdTokenFromRequest(req);
     const body = await readJsonBody(req);
-    const {
-      question,
-      history = [],
-      category,
-      knowledgeBaseItems = [],
-      voiceLang = 'en-IN',
-      imageBase64,
-      imageMimeType,
-      mode = 'auto',
-      searchMode = 'auto',
-      marksFormat = 'Auto',
-      academicContext,
-      transformAction,
-      previousAnswer,
-    } = body as {
-      question?: string;
-      history?: ChatHistoryTurn[];
-      category?: string;
-      knowledgeBaseItems?: KnowledgeItem[];
-      voiceLang?: string;
-      imageBase64?: string;
-      imageMimeType?: string;
-      mode?: 'auto' | 'normal' | 'exam';
-      searchMode?: SearchSourceMode;
-      marksFormat?: string;
-      academicContext?: AcademicContextPayload;
-      transformAction?: 'shorter' | 'simple';
-      previousAnswer?: string;
-    };
+    const question = body.question;
+    const history = Array.isArray(body.history) ? (body.history as ChatHistoryTurn[]) : [];
+    const category =
+      typeof body.category === 'string' ? body.category.trim().slice(0, 80) || undefined : undefined;
+    const knowledgeBaseItems = body.knowledgeBaseItems;
+    const voiceLang = typeof body.voiceLang === 'string' ? body.voiceLang.trim() : 'en-IN';
+    const imageBase64 = body.imageBase64;
+    const imageMimeType =
+      typeof body.imageMimeType === 'string' ? body.imageMimeType.trim() : undefined;
+    const mode: 'auto' | 'normal' | 'exam' =
+      body.mode === 'normal' || body.mode === 'exam' || body.mode === 'auto' ? body.mode : 'auto';
+    const searchMode =
+      typeof body.searchMode === 'string' ? (body.searchMode as SearchSourceMode) : 'auto';
+    const marksFormat = typeof body.marksFormat === 'string' ? body.marksFormat : 'Auto';
+    const rawAcademic =
+      typeof body.academicContext === 'object' &&
+      body.academicContext !== null &&
+      !Array.isArray(body.academicContext)
+        ? (body.academicContext as Record<string, unknown>)
+        : undefined;
+    const academicContext: AcademicContextPayload | undefined = rawAcademic
+      ? {
+          course: typeof rawAcademic.course === 'string' ? rawAcademic.course.slice(0, 120) : undefined,
+          semester:
+            typeof rawAcademic.semester === 'string' ? rawAcademic.semester.slice(0, 80) : undefined,
+          subject:
+            typeof rawAcademic.subject === 'string' ? rawAcademic.subject.slice(0, 140) : undefined,
+          unit: typeof rawAcademic.unit === 'string' ? rawAcademic.unit.slice(0, 80) : undefined,
+        }
+      : undefined;
+    const transformAction =
+      body.transformAction === 'shorter' || body.transformAction === 'simple'
+        ? body.transformAction
+        : undefined;
+    const previousAnswer =
+      typeof body.previousAnswer === 'string' ? body.previousAnswer : undefined;
 
     if (!question || typeof question !== 'string' || question.trim().length === 0) {
       return sendJson(res, 400, { success: false, error: 'Please enter or speak a question.' });
@@ -877,7 +967,7 @@ export async function handleApiChat(req: ApiRequest, res: ApiResponse): Promise<
       category,
       academicContext,
       selected.length,
-      Array.isArray(history) ? history : []
+      history
     );
     const resolvedMarks = detectMarksFormat(question, marksFormat);
     const pattern = detectQuestionPattern(question);
@@ -1297,8 +1387,9 @@ ${
       return sendJson(res, 400, { success: false, error: 'Invalid JSON request payload.' });
     }
 
+    const status = getErrorStatusCode(err);
     const msg = err instanceof Error ? err.message : String(err);
-    console.error('Gemini /api/chat error:', msg);
+    console.error('Gemini /api/chat error:', status ?? '', msg.slice(0, 240));
 
     if (msg === 'MISSING_GEMINI_KEY') {
       return sendJson(res, 503, {
@@ -1307,7 +1398,7 @@ ${
           'AI service is not configured yet. Please ensure GEMINI_API_KEY is configured in Settings > Secrets.',
       });
     }
-    if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
+    if (status === 429 || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
       const zeroQuota = msg.includes('limit: 0');
       return sendJson(res, 429, {
         success: false,
@@ -1316,16 +1407,28 @@ ${
           : 'AI rate limit or free-tier quota reached. Please wait 15–30 seconds and try again, or select a billing-enabled key in Settings > Secrets to increase quota.',
       });
     }
-    if (msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('API_KEY_INVALID')) {
+    if (
+      status === 401 ||
+      status === 403 ||
+      msg.includes('403') ||
+      msg.includes('PERMISSION_DENIED') ||
+      msg.includes('API_KEY_INVALID')
+    ) {
       return sendJson(res, 403, {
         success: false,
         error: 'AI API key is invalid or unauthorized. Please check Settings > Secrets.',
       });
     }
-    if (msg.includes('404') || msg.includes('NOT_FOUND')) {
+    if (status === 404 || msg.includes('404') || msg.includes('NOT_FOUND')) {
       return sendJson(res, 502, {
         success: false,
         error: 'Configured Gemini model was not found. Please verify the model name.',
+      });
+    }
+    if (status === 400 || msg.includes('INVALID_ARGUMENT')) {
+      return sendJson(res, 400, {
+        success: false,
+        error: 'The AI request could not be processed due to invalid input parameters.',
       });
     }
 

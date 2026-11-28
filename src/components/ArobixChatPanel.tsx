@@ -106,6 +106,7 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState(conversationTitle);
   const [contextOpen, setContextOpen] = useState(false);
+  const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
   const [customSubject, setCustomSubject] = useState('');
 
   // Quick study PDF upload inside chat context drawer
@@ -340,7 +341,7 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
   return (
     <section
       aria-label="Chatbot Conversation"
-      className="relative w-full h-full lg:h-[min(780px,calc(100dvh-2.5rem))] rounded-[24px] lg:rounded-[34px] bg-white arobix-panel-shadow overflow-hidden flex flex-col justify-between"
+      className="relative w-full h-full lg:h-[min(780px,calc(100dvh-2.5rem))] rounded-none lg:rounded-[34px] bg-white lg:arobix-panel-shadow overflow-hidden flex flex-col justify-between"
     >
       {/* Top Status + Header + Exam Controls */}
       <div className="shrink-0">
@@ -348,13 +349,13 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
           <ArobixStatusBar />
         </div>
 
-        <header className="flex items-center justify-between gap-2 px-4 sm:px-5 pt-3 lg:pt-2 pb-1.5">
+        <header className="flex items-center justify-between gap-1.5 sm:gap-2 px-3 sm:px-5 pt-2 pb-1.5 border-b border-black/[0.05] lg:border-b-0">
           <button
             type="button"
             onClick={onOpenHistory}
             title="View Chat History"
             aria-label="Open chat history"
-            className="min-w-[40px] min-h-[40px] rounded-full bg-[#FAF8EE] flex items-center justify-center text-[#141414] hover:bg-[#F3EFE0] transition-colors cursor-pointer shrink-0"
+            className="w-[36px] h-[36px] lg:w-[40px] lg:h-[40px] rounded-full bg-[#FAF8EE] flex items-center justify-center text-[#141414] hover:bg-[#F3EFE0] transition-colors cursor-pointer shrink-0"
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
               <path
@@ -367,8 +368,34 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
             </svg>
           </button>
 
-          {/* Voice Language & Output */}
-          <div className="flex items-center gap-1.5 min-w-0">
+          {/* Mobile Compact Conversation Title + Options Toggle (< lg) */}
+          <div className="flex lg:hidden items-center justify-between gap-1.5 flex-1 min-w-0">
+            <div className="min-w-0">
+              <p className="text-[13px] font-bold text-[#141414] truncate leading-tight">
+                {conversationTitle}
+              </p>
+              <p className="text-[10px] text-[#66666A] truncate leading-tight">
+                {chatMode === 'exam' ? 'Exam Prep' : chatMode === 'normal' ? 'College' : 'Auto'}
+                {marksFormat !== 'Auto' ? ` · ${marksFormat}` : ''}
+                {hasAcademicSelection ? ` · ${academicContext.subject}` : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileOptionsOpen((prev) => !prev)}
+              aria-expanded={mobileOptionsOpen}
+              className={`h-[30px] px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                mobileOptionsOpen || hasAcademicSelection
+                  ? 'bg-[#FCE573] text-[#141414]'
+                  : 'bg-[#FAF8EE] text-[#141414]'
+              }`}
+            >
+              {mobileOptionsOpen ? 'Hide Options' : 'Options ▾'}
+            </button>
+          </div>
+
+          {/* Desktop Voice Language & Output (lg+) */}
+          <div className="hidden lg:flex items-center gap-1.5 min-w-0">
             <select
               aria-label="Voice recognition language"
               value={voiceLang}
@@ -401,7 +428,7 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
             onClick={() => setMenuOpen((prev) => !prev)}
             aria-label="Conversation menu"
             aria-expanded={menuOpen}
-            className="min-w-[40px] min-h-[40px] rounded-full bg-[#FAF8EE] flex items-center justify-center text-[#141414] hover:bg-[#F3EFE0] transition-colors cursor-pointer shrink-0"
+            className="w-[36px] h-[36px] lg:w-[40px] lg:h-[40px] rounded-full bg-[#FAF8EE] flex items-center justify-center text-[#141414] hover:bg-[#F3EFE0] transition-colors cursor-pointer shrink-0"
           >
             <svg width="15" height="12" viewBox="0 0 15 12" fill="none">
               <path d="M1.5 1.5H13.5" stroke="#18181B" strokeWidth="1.4" strokeLinecap="round" />
@@ -418,7 +445,7 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
               aria-hidden="true"
               onClick={() => setMenuOpen(false)}
             />
-            <div className="absolute top-[58px] lg:top-[86px] right-4 z-30 w-52 rounded-2xl bg-white p-2 shadow-xl border border-black/5">
+            <div className="absolute top-[50px] lg:top-[86px] right-3 lg:right-4 z-30 w-52 rounded-2xl bg-white p-2 shadow-xl border border-black/5">
               <button
                 type="button"
                 onClick={() => {
@@ -454,7 +481,7 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
         )}
 
         {confirmDelete && (
-          <div className="mx-4 sm:mx-5 mt-1 rounded-2xl bg-red-50 border border-red-200 px-3 py-2 flex items-center justify-between gap-2">
+          <div className="mx-3 sm:mx-5 mt-1.5 rounded-2xl bg-red-50 border border-red-200 px-3 py-2 flex items-center justify-between gap-2">
             <span className="text-[11.5px] font-medium text-[#B91C1C]">
               Delete this conversation?
             </span>
@@ -480,42 +507,81 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
           </div>
         )}
 
-        {/* Title & Mode / Marks / Syllabus Controls */}
-        <div className="px-4 sm:px-5 pt-1 pb-2.5 border-b border-black/[0.05] space-y-2">
+        {renaming && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (renameValue.trim()) onRenameChat(renameValue.trim());
+              setRenaming(false);
+            }}
+            className="mx-3 sm:mx-5 mt-1.5 rounded-2xl bg-[#FAF8EE] px-3 py-2 flex items-center gap-1.5 border border-black/[0.05]"
+          >
+            <input
+              type="text"
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              className="flex-1 text-[12px] bg-white rounded-lg px-2.5 py-1.5 focus:outline-none"
+              autoFocus
+            />
+            <button
+              type="button"
+              onClick={() => setRenaming(false)}
+              className="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-white text-[#555558] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#0B0B0D] text-white cursor-pointer"
+            >
+              Save
+            </button>
+          </form>
+        )}
+
+        {/* Title & Mode / Marks / Syllabus Controls (always shown on lg+, collapsible on mobile so chat uses full height) */}
+        <div
+          className={`${
+            mobileOptionsOpen ? 'block' : 'hidden'
+          } lg:block px-3.5 sm:px-5 pt-2 lg:pt-1 pb-2.5 border-b border-black/[0.05] space-y-2 bg-[#FAF8EE]/55 lg:bg-transparent`}
+        >
+          {/* Mobile Voice Language & Output inside collapsible options */}
+          <div className="flex lg:hidden items-center justify-between gap-2 pb-1">
+            <select
+              aria-label="Mobile voice recognition language"
+              value={voiceLang}
+              onChange={(e) => onVoiceLangChange(e.target.value as VoiceLanguage)}
+              className="h-[32px] flex-1 rounded-full bg-white px-2.5 text-[11px] font-medium text-[#141414] border border-black/[0.06] focus:outline-none cursor-pointer"
+            >
+              {VOICE_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={onToggleVoiceOutput}
+              className={`h-[32px] px-3 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                voiceOutputEnabled
+                  ? 'bg-[#0B0B0D] text-white'
+                  : 'bg-white text-[#555558] border border-black/[0.06]'
+              }`}
+            >
+              {voiceOutputEnabled ? 'Voice On' : 'Voice Off'}
+            </button>
+          </div>
+
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <h2 className="text-[20px] sm:text-[22px] font-bold leading-[1.15] tracking-[-0.025em] text-[#141414] truncate">
+              <h2 className="hidden lg:block text-[20px] sm:text-[22px] font-bold leading-[1.15] tracking-[-0.025em] text-[#141414] truncate">
                 Chatbot Conversation
               </h2>
-              {renaming ? (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (renameValue.trim()) onRenameChat(renameValue.trim());
-                    setRenaming(false);
-                  }}
-                  className="mt-1 flex items-center gap-1.5"
-                >
-                  <input
-                    type="text"
-                    value={renameValue}
-                    onChange={(e) => setRenameValue(e.target.value)}
-                    className="flex-1 text-[12px] bg-[#FAF8EE] rounded-lg px-2.5 py-1 focus:outline-none"
-                    autoFocus
-                  />
-                  <button
-                    type="submit"
-                    className="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-[#0B0B0D] text-white cursor-pointer"
-                  >
-                    Save
-                  </button>
-                </form>
-              ) : (
-                <p className="text-[11.5px] text-[#66666A] mt-0.5 truncate">
-                  {conversationTitle}
-                  {activeCategory ? ` · ${activeCategory}` : ''}
-                </p>
-              )}
+              <p className="text-[11.5px] text-[#66666A] mt-0.5 truncate">
+                {conversationTitle}
+                {activeCategory ? ` · ${activeCategory}` : ''}
+              </p>
             </div>
 
             <button
@@ -741,7 +807,7 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
       </div>
 
       {/* Chat Messages Thread */}
-      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-3.5 sm:px-5 py-3 flex flex-col gap-3.5">
+      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-2.5 sm:px-5 py-2.5 sm:py-3 flex flex-col gap-3 sm:gap-3.5">
         {messages.map((msg, idx) => {
           const ts = formatMsgTime(msg);
           if (msg.sender === 'ai') {
@@ -771,15 +837,28 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
               .join(' · ');
 
             return (
-              <div key={msg.id} className="flex items-start gap-2.5">
-                <div className="w-[30px] h-[30px] rounded-full bg-[#FAF8EE] flex items-center justify-center shrink-0 mt-0.5">
+              <div key={msg.id} className="flex items-start gap-2.5 w-full">
+                <div className="hidden sm:flex w-[30px] h-[30px] rounded-full bg-[#FAF8EE] items-center justify-center shrink-0 mt-0.5">
                   <ArobixLogo size={15} />
                 </div>
 
-                <div className="flex-1 min-w-0 flex flex-col items-start max-w-[92%]">
-                  <div className="bg-[#EFF3E4] rounded-[18px] rounded-tl-[4px] px-3.5 sm:px-4 py-3 w-full">
+                <div className="flex-1 min-w-0 flex flex-col items-start w-full max-w-full sm:max-w-[94%]">
+                  <div className="bg-[#EFF3E4] rounded-[16px] sm:rounded-[18px] sm:rounded-tl-[4px] px-3.5 sm:px-4 py-3 w-full">
+                    {/* Compact inline AI badge on mobile so answer spans 100% full width */}
+                    <div className="flex sm:hidden items-center gap-1.5 mb-1.5">
+                      <span className="w-[20px] h-[20px] rounded-full bg-white flex items-center justify-center shrink-0">
+                        <ArobixLogo size={11} />
+                      </span>
+                      <span className="text-[11px] font-semibold text-[#141414]">Arobix AI</span>
+                      {metaLine && (
+                        <span className="text-[10px] font-medium text-[#4B5542] truncate">
+                          · {metaLine}
+                        </span>
+                      )}
+                    </div>
+
                     {metaLine && (
-                      <div className="mb-1.5 text-[10.5px] font-medium text-[#4B5542]">
+                      <div className="hidden sm:block mb-1.5 text-[10.5px] font-medium text-[#4B5542]">
                         {metaLine}
                       </div>
                     )}
@@ -940,8 +1019,8 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
           }
 
           return (
-            <div key={msg.id} className="flex flex-col items-end pl-6">
-              <div className="bg-[#FCE573] rounded-[18px] rounded-br-[4px] px-3.5 py-2.5 max-w-[85%]">
+            <div key={msg.id} className="flex flex-col items-end pl-4 sm:pl-6">
+              <div className="bg-[#FCE573] rounded-[18px] rounded-br-[4px] px-3.5 py-2.5 max-w-[90%] sm:max-w-[85%]">
                 <p className="text-[12.5px] sm:text-[13px] leading-[1.48] text-[#1A1A1C] whitespace-pre-wrap select-text">
                   {msg.text}
                 </p>
@@ -975,11 +1054,11 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
         )}
 
         {isGenerating && (
-          <div className="flex items-end gap-2.5">
-            <div className="w-[30px] h-[30px] rounded-full bg-[#FAF8EE] flex items-center justify-center shrink-0">
+          <div className="flex items-end gap-2.5 w-full">
+            <div className="hidden sm:flex w-[30px] h-[30px] rounded-full bg-[#FAF8EE] items-center justify-center shrink-0">
               <ArobixLogo size={15} />
             </div>
-            <div className="bg-[#EFF3E4] rounded-[18px] rounded-bl-[4px] px-4 py-2.5">
+            <div className="w-full sm:w-auto bg-[#EFF3E4] rounded-[16px] sm:rounded-[18px] sm:rounded-bl-[4px] px-4 py-2.5">
               <p className="text-[12.5px] text-[#555558]">
                 {searchMode === 'web' || searchMode === 'auto'
                   ? 'Searching sources & preparing structured answer...'
@@ -1021,7 +1100,7 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
       </div>
 
       {/* Pinned Bottom Voice Preview + Attachment + Input Composer */}
-      <div className="shrink-0 px-3.5 sm:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-black/[0.05] bg-white space-y-2">
+      <div className="shrink-0 px-2.5 sm:px-4 py-2 sm:py-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-black/[0.05] bg-white space-y-2">
         {(isListening || recognizedText) && (
           <div className="rounded-2xl bg-[#FAF8EE] p-2.5 space-y-2 border border-black/5">
             <div className="flex items-center justify-between">

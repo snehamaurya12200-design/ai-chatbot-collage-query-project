@@ -900,29 +900,41 @@ export default function App() {
   }
 
   return (
-    <main className="relative min-h-[100dvh] w-full arobix-canvas-bg overflow-x-hidden flex flex-col lg:flex-row lg:items-center lg:justify-center">
+    <main
+      className={`relative w-full arobix-canvas-bg flex flex-col lg:flex-row lg:items-center lg:justify-center ${
+        mobileView === 'chat'
+          ? 'h-[100dvh] overflow-hidden lg:min-h-[100dvh] lg:h-auto lg:overflow-x-hidden'
+          : 'min-h-[100dvh] overflow-x-hidden'
+      }`}
+    >
       {/* Subtle orbital ring behind center composition */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[520px] h-[520px] sm:w-[760px] sm:h-[760px] xl:w-[920px] xl:h-[920px] rounded-full border border-white/55"
       />
 
-      {/* MOBILE & TABLET TOP HEADER (< lg) — <= 54px compact sticky bar */}
-      <header className="lg:hidden sticky top-0 z-30 h-[54px] w-full px-3.5 bg-[#EFEBD6]/95 backdrop-blur-md border-b border-black/[0.06] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* MOBILE & TABLET TOP HEADER (< lg) — compact sticky bar */}
+      <header
+        className={`lg:hidden sticky top-0 z-30 w-full px-3 bg-[#EFEBD6]/95 backdrop-blur-md border-b border-black/[0.06] flex items-center justify-between gap-2 shrink-0 ${
+          mobileView === 'chat' ? 'h-[48px]' : 'h-[54px] px-3.5'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => navigateToHubTab('home')}
-            className="w-[38px] h-[38px] rounded-full bg-white flex items-center justify-center shadow-xs shrink-0 cursor-pointer"
+            className={`${
+              mobileView === 'chat' ? 'w-[34px] h-[34px]' : 'w-[38px] h-[38px]'
+            } rounded-full bg-white flex items-center justify-center shadow-xs shrink-0 cursor-pointer`}
             aria-label="Arobix Home"
           >
-            <ArobixLogo size={18} />
+            <ArobixLogo size={mobileView === 'chat' ? 16 : 18} />
           </button>
           <div className="min-w-0">
-            <p className="text-[14px] font-bold text-[#141414] leading-tight truncate">
+            <p className="text-[13.5px] font-bold text-[#141414] leading-tight truncate">
               Arobix Assistant
             </p>
-            <p className="text-[10.5px] text-[#555558] leading-tight truncate">
+            <p className="text-[10px] text-[#555558] leading-tight truncate">
               {mobileView === 'chat'
                 ? chatMode === 'exam'
                   ? 'Exam Prep Mode'
@@ -938,7 +950,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMobileView(mobileView === 'chat' ? 'hub' : 'chat')}
-            className="h-[36px] px-3 rounded-full bg-[#0B0B0D] text-white text-[11.5px] font-medium whitespace-nowrap cursor-pointer"
+            className="h-[32px] px-3 rounded-full bg-[#0B0B0D] text-white text-[11px] font-medium whitespace-nowrap cursor-pointer"
           >
             {mobileView === 'chat' ? 'Dashboard' : 'Open Chat'}
           </button>
@@ -947,9 +959,11 @@ export default function App() {
             type="button"
             onClick={() => setMobileDrawerOpen(true)}
             aria-label="Open navigation menu"
-            className="w-[44px] h-[44px] rounded-full bg-white flex items-center justify-center text-[#141414] shadow-xs cursor-pointer"
+            className={`${
+              mobileView === 'chat' ? 'w-[38px] h-[38px]' : 'w-[44px] h-[44px]'
+            } rounded-full bg-white flex items-center justify-center text-[#141414] shadow-xs cursor-pointer`}
           >
-            <svg width="17" height="14" viewBox="0 0 15 12" fill="none">
+            <svg width="16" height="13" viewBox="0 0 15 12" fill="none">
               <path d="M1.5 1.5H13.5" stroke="#18181B" strokeWidth="1.5" strokeLinecap="round" />
               <path d="M1.5 6H13.5" stroke="#18181B" strokeWidth="1.5" strokeLinecap="round" />
               <path d="M1.5 10.5H13.5" stroke="#18181B" strokeWidth="1.5" strokeLinecap="round" />
@@ -1054,10 +1068,10 @@ export default function App() {
 
       {/* RESPONSIVE WORKSPACE CONTAINER (360px Mobile -> 768px Tablet -> 1024-1440px Laptop -> 1441px+ Desktop) */}
       <div
-        className={`relative z-10 w-full max-w-[1440px] mx-auto ${
+        className={`relative z-10 w-full mx-auto ${
           mobileView === 'chat'
-            ? 'h-[calc(100dvh-54px)] lg:h-auto p-2 sm:p-4 lg:py-5 lg:px-6 xl:px-8'
-            : 'px-3 sm:px-5 pt-3 pb-20 lg:py-5 lg:px-6 xl:px-8'
+            ? 'flex-1 min-h-0 h-[calc(100dvh-48px)] lg:h-auto max-w-none lg:max-w-[1440px] p-0 lg:py-5 lg:px-6 xl:px-8'
+            : 'max-w-[1440px] px-3 sm:px-5 pt-3 pb-20 lg:py-5 lg:px-6 xl:px-8'
         } flex flex-col lg:flex-row lg:items-stretch justify-center gap-5 xl:gap-6`}
       >
         {/* LEFT COLUMN: Onboarding Hero + Desktop Sidebar (Chat History & Saved Notes) */}
@@ -1223,8 +1237,8 @@ export default function App() {
         <div
           ref={chatRef}
           className={`${
-            mobileView === 'chat' ? 'flex h-full' : 'hidden lg:flex'
-          } flex-1 w-full max-w-[680px] mx-auto lg:mx-0 lg:min-w-[380px] lg:max-w-[580px] justify-center`}
+            mobileView === 'chat' ? 'flex h-full min-h-0' : 'hidden lg:flex'
+          } flex-1 w-full max-w-none mx-auto lg:mx-0 lg:min-w-[380px] lg:max-w-[580px] justify-center`}
         >
           <ArobixChatPanel
             conversationTitle={activeConversation?.title || 'New Student Query'}
