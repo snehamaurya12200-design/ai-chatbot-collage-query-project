@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArobixStatusBar } from './ArobixStatusBar';
-import { ArobixLogo } from './ArobixIcons';
+import { ArobixRobotAvatar } from './ArobixIcons';
 import { MessageRecord } from '../lib/collegeDb';
 import { AcademicAnswerRenderer } from './AcademicAnswerRenderer';
 import { downloadAnswerAsPdf } from '../lib/pdfExport';
@@ -9,7 +8,6 @@ import {
   AcademicContext,
   ChatMode,
   COURSE_OPTIONS,
-  EXAM_SAMPLE_PROMPTS,
   MARKS_FORMAT_OPTIONS,
   MarksFormat,
   parseSourceCitation,
@@ -33,6 +31,7 @@ import {
 
 interface ArobixChatPanelProps {
   conversationTitle: string;
+  activeConversationId?: string | null;
   activeCategory?: string;
   messages: MessageRecord[];
   isGenerating: boolean;
@@ -50,6 +49,7 @@ interface ArobixChatPanelProps {
   academicContext: AcademicContext;
   onAcademicContextChange: (ctx: AcademicContext) => void;
   attachedImage?: { base64: string; mimeType: string; name: string } | null;
+  onAttachImage?: (file: File) => void;
   onClearAttachedImage?: () => void;
   onSendMessage: (text: string) => void;
   onTransformAnswer: (
@@ -70,8 +70,56 @@ interface ArobixChatPanelProps {
   onOpenHistory: () => void;
 }
 
+const MOBILE_STARTERS: Array<{
+  id: string;
+  title: string;
+  subtitle: string;
+  mode: ChatMode;
+  prompt: string;
+  cardTone: string;
+  dotTone: string;
+}> = [
+  {
+    id: 'concept',
+    title: 'Explain a concept',
+    subtitle: 'Concepts & clear examples',
+    mode: 'auto',
+    prompt: 'Explain the concept of ',
+    cardTone: 'bg-[#F5F7EA] hover:bg-[#ECF1DA] border-[#DAE3BE]',
+    dotTone: 'bg-[#7BA63F]',
+  },
+  {
+    id: 'exam',
+    title: 'Prepare a university exam answer',
+    subtitle: '2, 5, 10 & 15-mark answers',
+    mode: 'exam',
+    prompt: 'Write a structured university exam answer on ',
+    cardTone: 'bg-[#FEF9DE] hover:bg-[#FCF1BE] border-[#ECDD95]',
+    dotTone: 'bg-[#D69B19]',
+  },
+  {
+    id: 'college',
+    title: 'Ask about college',
+    subtitle: 'Fees, bonafide & campus info',
+    mode: 'normal',
+    prompt: 'What is the college procedure for ',
+    cardTone: 'bg-[#FDF1E0] hover:bg-[#FAE4C6] border-[#EED0A7]',
+    dotTone: 'bg-[#E56A35]',
+  },
+  {
+    id: 'notices',
+    title: 'Ask about exams or notices',
+    subtitle: 'Timetables & hall tickets',
+    mode: 'normal',
+    prompt: 'When are the semester exams scheduled and how do I get my hall ticket?',
+    cardTone: 'bg-[#EFF6E1] hover:bg-[#E4EFCB] border-[#CCE0AA]',
+    dotTone: 'bg-[#4E842E]',
+  },
+];
+
 export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
   conversationTitle,
+  activeConversationId,
   activeCategory,
   messages,
   isGenerating,
@@ -89,6 +137,7 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
   academicContext,
   onAcademicContextChange,
   attachedImage,
+  onAttachImage,
   onClearAttachedImage,
   onSendMessage,
   onTransformAnswer,
@@ -102,17 +151,18 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
 }) => {
   const [draft, setDraft] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState(conversationTitle);
-  const [contextOpen, setContextOpen] = useState(false);
-  const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false);
   const [customSubject, setCustomSubject] = useState('');
 
-  // Quick study PDF upload inside chat context drawer
+  // Quick study PDF & image upload inside chat composer
   const [pdfUploading, setPdfUploading] = useState(false);
   const [pdfNotice, setPdfNotice] = useState<string | null>(null);
   const studyPdfRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const composerInputRef = useRef<HTMLInputElement | null>(null);
 
   // Per-message UI feedback
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -132,7 +182,9 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
 
   useEffect(() => {
     setRenameValue(conversationTitle);
-  }, [conversationTitle]);
+    setRenaming(false);
+    setConfirmDelete(false);
+  }, [activeConversationId, conversationTitle]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -269,6 +321,14 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
     onSendMessage(trimmed);
   };
 
+  const handleStarterClick = (item: (typeof MOBILE_STARTERS)[number]) => {
+    onChatModeChange(item.mode);
+    setDraft(item.prompt);
+    requestAnimationFrame(() => {
+      composerInputRef.current?.focus();
+    });
+  };
+
   const handleCopy = async (msgId: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -279,17 +339,17 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
     }
   };
 
-  const findPrecedingQuestion = (idx: number): string => {
-    if (messages[idx]?.questionText) return messages[idx].questionText!;
+  const findPrecedingQuestion = (idx: number, list: MessageRecord[]): string => {
+    if (list[idx]?.questionText) return list[idx].questionText!;
     for (let i = idx - 1; i >= 0; i--) {
-      if (messages[i].sender === 'user') return messages[i].text;
+      if (list[i].sender === 'user') return list[i].text;
     }
     return conversationTitle || 'Academic Study Question';
   };
 
-  const handleSave = async (msg: MessageRecord, idx: number) => {
+  const handleSave = async (msg: MessageRecord, idx: number, list: MessageRecord[]) => {
     try {
-      const q = findPrecedingQuestion(idx);
+      const q = findPrecedingQuestion(idx, list);
       await onSaveToNotes(msg, q);
       setSavedId(msg.id);
       setTimeout(() => setSavedId((prev) => (prev === msg.id ? null : prev)), 2200);
@@ -338,106 +398,74 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
     academicContext.subject !== 'General Academic' ||
     academicContext.unit !== 'All Units';
 
+  const realMessages = messages.filter((m) => m.id !== 'welcome-ai');
+  const isEmptyChat = realMessages.length === 0 && !isGenerating;
+
+  const activeSubtitle = [
+    activeCategory || null,
+    academicContext.subject !== 'General Academic' ? academicContext.subject : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <section
-      aria-label="Chatbot Conversation"
-      className="relative w-full h-full lg:h-[min(780px,calc(100dvh-2.5rem))] rounded-none lg:rounded-[34px] bg-white lg:arobix-panel-shadow overflow-hidden flex flex-col justify-between"
+      aria-label="Mobile AI Chatbot"
+      className="relative w-full h-full bg-[#FFFEFA] overflow-hidden flex flex-col justify-between"
     >
-      {/* Top Status + Header + Exam Controls */}
-      <div className="shrink-0">
-        <div className="hidden lg:block">
-          <ArobixStatusBar />
-        </div>
-
-        <header className="flex items-center justify-between gap-1.5 sm:gap-2 px-3 sm:px-5 pt-2 pb-1.5 border-b border-black/[0.05] lg:border-b-0">
+      {/* Compact Conversation Sub-bar (Title + Options + Overflow Menu) */}
+      <div className="relative shrink-0 border-b border-[#EAE2CD] bg-[#FFFEFA]">
+        <div className="h-[44px] px-3.5 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onOpenHistory}
-            title="View Chat History"
-            aria-label="Open chat history"
-            className="w-[36px] h-[36px] lg:w-[40px] lg:h-[40px] rounded-full bg-[#FAF8EE] flex items-center justify-center text-[#141414] hover:bg-[#F3EFE0] transition-colors cursor-pointer shrink-0"
+            className="min-w-0 flex-1 text-left cursor-pointer"
           >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-              <path
-                d="M10 3.5L5.5 8L10 12.5"
-                stroke="#18181B"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <p className="text-[13px] font-semibold text-[#141414] truncate">
+              {activeConversationId ? conversationTitle : 'New Conversation'}
+            </p>
+            {activeSubtitle && (
+              <p className="text-[10.5px] text-[#5E5C54] truncate">{activeSubtitle}</p>
+            )}
           </button>
 
-          {/* Mobile Compact Conversation Title + Options Toggle (< lg) */}
-          <div className="flex lg:hidden items-center justify-between gap-1.5 flex-1 min-w-0">
-            <div className="min-w-0">
-              <p className="text-[13px] font-bold text-[#141414] truncate leading-tight">
-                {conversationTitle}
-              </p>
-              <p className="text-[10px] text-[#66666A] truncate leading-tight">
-                {chatMode === 'exam' ? 'Exam Prep' : chatMode === 'normal' ? 'College' : 'Auto'}
-                {marksFormat !== 'Auto' ? ` · ${marksFormat}` : ''}
-                {hasAcademicSelection ? ` · ${academicContext.subject}` : ''}
-              </p>
-            </div>
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setMobileOptionsOpen((prev) => !prev)}
-              aria-expanded={mobileOptionsOpen}
-              className={`h-[30px] px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                mobileOptionsOpen || hasAcademicSelection
-                  ? 'bg-[#FCE573] text-[#141414]'
-                  : 'bg-[#FAF8EE] text-[#141414]'
+              onClick={() => {
+                setOptionsOpen((prev) => !prev);
+                setMenuOpen(false);
+              }}
+              aria-expanded={optionsOpen}
+              className={`h-[32px] px-3 rounded-full text-[11.5px] font-medium whitespace-nowrap transition-colors cursor-pointer border ${
+                optionsOpen || hasAcademicSelection || voiceOutputEnabled || searchMode !== 'auto'
+                  ? 'bg-[#FDF6D7] text-[#141414] border-[#E3CC78]'
+                  : 'bg-[#FAF5E4] text-[#45454A] border-[#E5DCC4]'
               }`}
             >
-              {mobileOptionsOpen ? 'Hide Options' : 'Options ▾'}
+              Options
             </button>
-          </div>
-
-          {/* Desktop Voice Language & Output (lg+) */}
-          <div className="hidden lg:flex items-center gap-1.5 min-w-0">
-            <select
-              aria-label="Voice recognition language"
-              value={voiceLang}
-              onChange={(e) => onVoiceLangChange(e.target.value as VoiceLanguage)}
-              className="h-[34px] rounded-full bg-[#FAF8EE] px-2.5 text-[11px] font-medium text-[#141414] focus:outline-none cursor-pointer"
-            >
-              {VOICE_LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.label}
-                </option>
-              ))}
-            </select>
 
             <button
               type="button"
-              onClick={onToggleVoiceOutput}
-              aria-label={voiceOutputEnabled ? 'Disable voice responses' : 'Enable voice responses'}
-              className={`h-[34px] px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                voiceOutputEnabled
-                  ? 'bg-[#0B0B0D] text-white'
-                  : 'bg-[#FAF8EE] text-[#555558] hover:bg-[#F3EFE0]'
-              }`}
+              onClick={() => {
+                setMenuOpen((prev) => !prev);
+                setOptionsOpen(false);
+              }}
+              aria-label="Conversation menu"
+              aria-expanded={menuOpen}
+              className="w-[32px] h-[32px] rounded-full bg-[#FAF5E4] border border-[#E5DCC4] flex items-center justify-center text-[#141414] cursor-pointer shrink-0"
             >
-              {voiceOutputEnabled ? 'Voice On' : 'Voice Off'}
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <circle cx="8" cy="3.5" r="1.25" fill="currentColor" />
+                <circle cx="8" cy="8" r="1.25" fill="currentColor" />
+                <circle cx="8" cy="12.5" r="1.25" fill="currentColor" />
+              </svg>
             </button>
           </div>
+        </div>
 
-          <button
-            type="button"
-            onClick={() => setMenuOpen((prev) => !prev)}
-            aria-label="Conversation menu"
-            aria-expanded={menuOpen}
-            className="w-[36px] h-[36px] lg:w-[40px] lg:h-[40px] rounded-full bg-[#FAF8EE] flex items-center justify-center text-[#141414] hover:bg-[#F3EFE0] transition-colors cursor-pointer shrink-0"
-          >
-            <svg width="15" height="12" viewBox="0 0 15 12" fill="none">
-              <path d="M1.5 1.5H13.5" stroke="#18181B" strokeWidth="1.4" strokeLinecap="round" />
-              <path d="M1.5 6H13.5" stroke="#18181B" strokeWidth="1.4" strokeLinecap="round" />
-              <path d="M1.5 10.5H13.5" stroke="#18181B" strokeWidth="1.4" strokeLinecap="round" />
-            </svg>
-          </button>
-        </header>
-
+        {/* Overflow Menu */}
         {menuOpen && (
           <>
             <div
@@ -445,43 +473,200 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
               aria-hidden="true"
               onClick={() => setMenuOpen(false)}
             />
-            <div className="absolute top-[50px] lg:top-[86px] right-3 lg:right-4 z-30 w-52 rounded-2xl bg-white p-2 shadow-xl border border-black/5">
+            <div className="absolute top-[48px] right-3 z-30 w-52 rounded-2xl bg-white p-1.5 shadow-xl border border-black/[0.08]">
               <button
                 type="button"
                 onClick={() => {
                   onNewChat();
                   setMenuOpen(false);
                 }}
-                className="w-full px-3 py-2.5 text-[12px] font-medium text-[#141414] rounded-xl hover:bg-[#FAF8EE] text-left cursor-pointer"
+                className="w-full px-3 py-2.5 text-[12.5px] font-medium text-[#141414] rounded-xl hover:bg-[#FAF8EE] text-left cursor-pointer"
               >
-                Start New Chat
+                New Chat
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  setRenaming(true);
+                  onOpenHistory();
                   setMenuOpen(false);
                 }}
-                className="w-full px-3 py-2.5 text-[12px] font-medium text-[#141414] rounded-xl hover:bg-[#FAF8EE] text-left cursor-pointer"
+                className="w-full px-3 py-2.5 text-[12.5px] font-medium text-[#141414] rounded-xl hover:bg-[#FAF8EE] text-left cursor-pointer"
               >
-                Rename Conversation
+                Previous Conversations
               </button>
+              {activeConversationId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenaming(true);
+                    setMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2.5 text-[12.5px] font-medium text-[#141414] rounded-xl hover:bg-[#FAF8EE] text-left cursor-pointer"
+                >
+                  Rename Conversation
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
-                  setConfirmDelete(true);
                   setMenuOpen(false);
+                  if (activeConversationId) {
+                    setConfirmDelete(true);
+                  } else {
+                    onNewChat();
+                  }
                 }}
-                className="w-full px-3 py-2.5 text-[12px] font-medium text-[#B91C1C] rounded-xl hover:bg-red-50 text-left cursor-pointer"
+                className="w-full px-3 py-2.5 text-[12.5px] font-medium text-[#B91C1C] rounded-xl hover:bg-red-50 text-left cursor-pointer"
               >
-                Delete Conversation
+                {activeConversationId ? 'Delete Conversation' : 'Reset Draft'}
               </button>
             </div>
           </>
         )}
 
+        {/* Collapsible Secondary Options Panel (Voice, Source Strategy, Syllabus) */}
+        {optionsOpen && (
+          <div className="px-3.5 py-3 border-t border-black/[0.06] bg-[#FAF8EE] space-y-3">
+            <div className="space-y-1">
+              <span className="text-[11px] font-semibold text-[#555558] block">
+                Source Strategy
+              </span>
+              <div className="grid grid-cols-4 gap-1 p-0.5 rounded-xl bg-white border border-black/[0.05]">
+                {(
+                  [
+                    { id: 'auto', label: 'Auto' },
+                    { id: 'college', label: 'College' },
+                    { id: 'web', label: 'Web' },
+                    { id: 'ai', label: 'AI Direct' },
+                  ] as const
+                ).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => onSearchModeChange(s.id)}
+                    className={`h-[30px] rounded-lg text-[11px] font-medium whitespace-nowrap cursor-pointer ${
+                      searchMode === s.id
+                        ? 'bg-[#283B14] text-white'
+                        : 'text-[#555558]'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                aria-label="Mobile voice recognition language"
+                value={voiceLang}
+                onChange={(e) => onVoiceLangChange(e.target.value as VoiceLanguage)}
+                className="h-[34px] rounded-xl bg-white px-2.5 text-[11.5px] font-medium text-[#141414] border border-black/[0.06] focus:outline-none cursor-pointer"
+              >
+                {VOICE_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={onToggleVoiceOutput}
+                className={`h-[34px] px-3 rounded-xl text-[11.5px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  voiceOutputEnabled
+                    ? 'bg-[#0B0B0D] text-white'
+                    : 'bg-white text-[#555558] border border-black/[0.06]'
+                }`}
+              >
+                {voiceOutputEnabled ? 'Auto-Speak On' : 'Auto-Speak Off'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                aria-label="Course"
+                value={academicContext.course}
+                onChange={(e) =>
+                  onAcademicContextChange({ ...academicContext, course: e.target.value })
+                }
+                className="h-[34px] rounded-xl bg-white px-2.5 text-[11.5px] text-[#141414] focus:outline-none"
+              >
+                {COURSE_OPTIONS.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Semester"
+                value={academicContext.semester}
+                onChange={(e) =>
+                  onAcademicContextChange({ ...academicContext, semester: e.target.value })
+                }
+                className="h-[34px] rounded-xl bg-white px-2.5 text-[11.5px] text-[#141414] focus:outline-none"
+              >
+                {SEMESTER_OPTIONS.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Subject"
+                value={
+                  ACADEMIC_SUBJECTS.includes(
+                    academicContext.subject as (typeof ACADEMIC_SUBJECTS)[number]
+                  )
+                    ? academicContext.subject
+                    : 'Custom'
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val !== 'Custom') {
+                    onAcademicContextChange({ ...academicContext, subject: val });
+                  }
+                }}
+                className="h-[34px] rounded-xl bg-white px-2.5 text-[11.5px] text-[#141414] focus:outline-none"
+              >
+                {ACADEMIC_SUBJECTS.map((subj) => (
+                  <option key={subj} value={subj}>{subj}</option>
+                ))}
+                <option value="Custom">Custom Subject...</option>
+              </select>
+
+              <select
+                aria-label="Unit"
+                value={academicContext.unit}
+                onChange={(e) =>
+                  onAcademicContextChange({ ...academicContext, unit: e.target.value })
+                }
+                className="h-[34px] rounded-xl bg-white px-2.5 text-[11.5px] text-[#141414] focus:outline-none"
+              >
+                {UNIT_OPTIONS.map((u) => (
+                  <option key={u} value={u}>{u}</option>
+                ))}
+              </select>
+            </div>
+
+            <input
+              type="text"
+              value={customSubject}
+              onChange={(e) => setCustomSubject(e.target.value)}
+              onBlur={() => {
+                if (customSubject.trim()) {
+                  onAcademicContextChange({
+                    ...academicContext,
+                    subject: customSubject.trim(),
+                  });
+                }
+              }}
+              placeholder="Custom subject (e.g. Cloud Computing)"
+              className="w-full h-[34px] rounded-xl bg-white px-3 text-[11.5px] focus:outline-none select-text"
+            />
+          </div>
+        )}
+
         {confirmDelete && (
-          <div className="mx-3 sm:mx-5 mt-1.5 rounded-2xl bg-red-50 border border-red-200 px-3 py-2 flex items-center justify-between gap-2">
+          <div className="mx-3.5 my-2 rounded-2xl bg-red-50 border border-red-200 px-3 py-2 flex items-center justify-between gap-2">
             <span className="text-[11.5px] font-medium text-[#B91C1C]">
               Delete this conversation?
             </span>
@@ -514,7 +699,7 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
               if (renameValue.trim()) onRenameChat(renameValue.trim());
               setRenaming(false);
             }}
-            className="mx-3 sm:mx-5 mt-1.5 rounded-2xl bg-[#FAF8EE] px-3 py-2 flex items-center gap-1.5 border border-black/[0.05]"
+            className="mx-3.5 my-2 rounded-2xl bg-[#FAF8EE] px-3 py-2 flex items-center gap-1.5 border border-black/[0.05]"
           >
             <input
               type="text"
@@ -538,569 +723,359 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
             </button>
           </form>
         )}
+      </div>
 
-        {/* Title & Mode / Marks / Syllabus Controls (always shown on lg+, collapsible on mobile so chat uses full height) */}
-        <div
-          className={`${
-            mobileOptionsOpen ? 'block' : 'hidden'
-          } lg:block px-3.5 sm:px-5 pt-2 lg:pt-1 pb-2.5 border-b border-black/[0.05] space-y-2 bg-[#FAF8EE]/55 lg:bg-transparent`}
-        >
-          {/* Mobile Voice Language & Output inside collapsible options */}
-          <div className="flex lg:hidden items-center justify-between gap-2 pb-1">
+      {/* Chat Messages Thread or Centered Welcome State */}
+      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-3.5 py-2.5 flex flex-col bg-gradient-to-b from-[#FFFEFA] via-[#FFFEFA] to-[#FCF8EB]/70">
+        {isEmptyChat ? (
+          <div className="my-auto py-2 space-y-3.5">
+            <div className="text-center space-y-2 px-2">
+              <div className="flex justify-center">
+                <ArobixRobotAvatar variant="welcome-mobile" alt="Arobix mini robot" />
+              </div>
+              <div className="space-y-1">
+                <h1 className="text-[21px] font-bold tracking-[-0.02em] text-[#141414]">
+                  Hi, I&rsquo;m Arobix.
+                </h1>
+                <p className="text-[12px] leading-snug text-[#555558]">
+                  Your campus companion for academics, exams and college-related questions.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {MOBILE_STARTERS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleStarterClick(item)}
+                  className={`text-left rounded-2xl border px-3 py-2.5 transition-colors cursor-pointer space-y-0.5 ${item.cardTone}`}
+                >
+                  <div className="flex items-start gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 mt-1.5 ${item.dotTone}`}
+                    />
+                    <p className="text-[11.5px] font-semibold text-[#141414] leading-tight">
+                      {item.title}
+                    </p>
+                  </div>
+                  <p className="text-[10.5px] text-[#555558] leading-snug pl-3">
+                    {item.subtitle}
+                  </p>
+                </button>
+              ))}
+            </div>
+
+            {errorMessage && (
+              <div className="rounded-2xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-[12px] text-[#B91C1C] flex items-center justify-between gap-2">
+                <span>{errorMessage}</span>
+                {onRetryLast && (
+                  <button
+                    type="button"
+                    onClick={onRetryLast}
+                    className="px-3 py-1.5 rounded-full bg-[#B91C1C] text-white text-[11px] font-medium shrink-0 cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3.5">
+            {realMessages.map((msg, idx) => {
+              const ts = formatMsgTime(msg);
+              if (msg.sender === 'ai') {
+                const isSpeakingThis = speakingMsgId === msg.id;
+                const parsedSources = (msg.sources || []).map(parseSourceCitation);
+                const hasWebSources = parsedSources.some((s) => s.sourceType === 'web');
+                const hasCollegeSources = parsedSources.some((s) => s.sourceType === 'college');
+                const derivedStrategyLabel =
+                  msg.sourceStrategy === 'combined' || (hasWebSources && hasCollegeSources)
+                    ? 'College Docs + Live Web'
+                    : msg.sourceStrategy === 'web' || hasWebSources
+                    ? 'Live Web Research'
+                    : msg.sourceStrategy === 'college' || hasCollegeSources
+                    ? 'Verified College Docs'
+                    : 'AI Explanation';
+
+                const metaLine = [
+                  msg.mode === 'exam' ? 'Exam Prep' : msg.mode === 'normal' ? 'College Query' : null,
+                  msg.marksFormat && msg.marksFormat !== 'College Query' ? msg.marksFormat : null,
+                  msg.subject && msg.subject !== 'General Academic' ? msg.subject : null,
+                  derivedStrategyLabel,
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
+
+                return (
+                  <div key={msg.id} className="w-full">
+                    <div className="bg-[#F7F6EC] rounded-[18px] px-3.5 py-3 w-full border border-[#E6DFCA]">
+                      <div className="flex items-center gap-1.5 mb-1.5">
+                        <ArobixRobotAvatar variant="sm" alt="Arobix assistant" />
+                        <span className="text-[11px] font-semibold text-[#141414]">Arobix</span>
+                        {metaLine && (
+                          <span className="text-[10px] font-medium text-[#4B5542] truncate">
+                            · {metaLine}
+                          </span>
+                        )}
+                      </div>
+
+                      {msg.searchUnavailableReason && (
+                        <div className="mb-2 rounded-xl bg-[#FCE573]/55 border border-black/[0.08] px-2.5 py-1.5 text-[11px] text-[#3F3A16]">
+                          {msg.searchUnavailableReason}
+                        </div>
+                      )}
+
+                      <AcademicAnswerRenderer text={msg.text} />
+
+                      {parsedSources.length > 0 && (
+                        <div className="mt-2.5 pt-2 border-t border-black/[0.07] space-y-1.5">
+                          <p className="text-[10.5px] font-semibold text-[#283B14] uppercase tracking-wide">
+                            Sources ({parsedSources.length})
+                          </p>
+                          <div className="space-y-1">
+                            {parsedSources.map((src, sIdx) => (
+                              <div
+                                key={`${msg.id}-src-${sIdx}`}
+                                className="rounded-xl bg-white px-2.5 py-1.5 text-[11px] border border-black/[0.05] flex flex-col gap-0.5"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-[#141414] truncate">
+                                    {src.title}
+                                  </span>
+                                  <span className="shrink-0 text-[9.5px] font-semibold text-[#4B5542]">
+                                    {src.sourceType === 'web' ? src.siteName : 'College Doc'}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-[#555558]">
+                                  {src.domain && src.domain !== 'college-kb' && (
+                                    <span>{src.domain}</span>
+                                  )}
+                                  {src.publishedDate && (
+                                    <span>Updated: {src.publishedDate}</span>
+                                  )}
+                                  {src.url && (
+                                    <a
+                                      href={src.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-[#1D4ED8] hover:underline font-medium break-all"
+                                    >
+                                      Visit source ↗
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="mt-2.5 pt-2 border-t border-black/[0.06] flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] text-[#555558]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {isSpeakingThis ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={handlePauseResumeSpeech}
+                                className="px-2.5 py-1 rounded-full bg-white text-[#141414] font-medium cursor-pointer"
+                              >
+                                {isSpeechPaused ? 'Resume' : 'Pause'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleStopSpeech}
+                                className="px-2.5 py-1 rounded-full bg-white text-[#B91C1C] font-medium cursor-pointer"
+                              >
+                                Stop
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleSpeak(msg.id, msg.text)}
+                              className="px-2.5 py-1 rounded-full bg-white text-[#141414] font-medium cursor-pointer"
+                            >
+                              Listen
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(msg.id, msg.text)}
+                            className="px-2.5 py-1 rounded-full bg-white text-[#141414] font-medium cursor-pointer"
+                          >
+                            {copiedId === msg.id ? 'Copied' : 'Copy'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadAnswerAsPdf({
+                                title: findPrecedingQuestion(idx, realMessages).slice(0, 90),
+                                question: findPrecedingQuestion(idx, realMessages),
+                                answer: msg.text,
+                                subject: msg.subject || academicContext.subject,
+                                course: academicContext.course,
+                                semester: academicContext.semester,
+                                marksFormat: msg.marksFormat,
+                                sources: msg.sources,
+                              })
+                            }
+                            className="px-2.5 py-1 rounded-full bg-white text-[#141414] font-medium cursor-pointer"
+                          >
+                            PDF
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleSave(msg, idx, realMessages)}
+                            className="px-2.5 py-1 rounded-full bg-white text-[#141414] font-medium cursor-pointer"
+                          >
+                            {savedId === msg.id ? 'Saved!' : 'Save Note'}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isGenerating}
+                            onClick={() => onTransformAnswer(msg, 'regenerate')}
+                            className="px-2.5 py-1 rounded-full bg-white text-[#141414] font-medium disabled:opacity-50 cursor-pointer"
+                          >
+                            Regenerate
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isGenerating}
+                            onClick={() => onTransformAnswer(msg, 'shorter')}
+                            className="px-2.5 py-1 rounded-full bg-white text-[#141414] font-medium disabled:opacity-50 cursor-pointer"
+                          >
+                            Shorter
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isGenerating}
+                            onClick={() => onTransformAnswer(msg, 'simple')}
+                            className="px-2.5 py-1 rounded-full bg-white text-[#141414] font-medium disabled:opacity-50 cursor-pointer"
+                          >
+                            Simple
+                          </button>
+                        </div>
+                        {ts && <span className="tabular-nums text-[10px] text-[#78787D] ml-auto">{ts}</span>}
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div key={msg.id} className="flex flex-col items-end pl-6">
+                  <div className="bg-[#FCE573] border border-[#EBD04E]/65 rounded-[18px] rounded-br-[4px] px-3.5 py-2.5 max-w-[90%]">
+                    <p className="text-[13px] leading-[1.48] text-[#1A1A1C] whitespace-pre-wrap select-text">
+                      {msg.text}
+                    </p>
+                  </div>
+                  {ts && (
+                    <span className="mt-1 pr-1 text-[10px] text-[#78787D] tabular-nums">{ts}</span>
+                  )}
+                </div>
+              );
+            })}
+
+            {isGenerating && (
+              <div className="w-full bg-[#F7F6EC] rounded-[16px] px-3.5 py-2.5 border border-[#E6DFCA] flex items-center gap-2">
+                <ArobixRobotAvatar variant="sm" alt="Arobix thinking" />
+                <p className="text-[12.5px] text-[#555558]">
+                  {searchMode === 'web' || searchMode === 'auto'
+                    ? 'Searching sources & preparing structured answer...'
+                    : 'Preparing structured answer...'}
+                </p>
+              </div>
+            )}
+
+            {errorMessage && (
+              <div className="rounded-2xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-[12px] text-[#B91C1C] flex items-center justify-between gap-2">
+                <span>{errorMessage}</span>
+                {onRetryLast && (
+                  <button
+                    type="button"
+                    onClick={onRetryLast}
+                    className="px-3 py-1.5 rounded-full bg-[#B91C1C] text-white text-[11px] font-medium shrink-0 cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            )}
+
+            {speechError && (
+              <div className="rounded-2xl bg-[#FAF8EE] border border-black/10 px-3 py-2 text-[11.5px] text-[#555558] flex items-center justify-between gap-2">
+                <span>{speechError}</span>
+                <button
+                  type="button"
+                  onClick={() => setSpeechError(null)}
+                  className="text-[11px] font-semibold text-[#141414] cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            <div ref={bottomRef} />
+          </div>
+        )}
+      </div>
+
+      {/* Pinned Bottom Mode Strip + Integrated Input Composer */}
+      <div className="shrink-0 px-3 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] border-t border-[#EAE2CD] bg-[#FFFEFA] space-y-2">
+        {/* Compact Mode Selector + Conditional Marks Format (ONLY in Exam Preparation) */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div
+            className="inline-flex items-center p-0.5 rounded-full bg-[#F7F2E2] border border-[#E4DABF]"
+            role="group"
+            aria-label="Assistant mode"
+          >
+            {(
+              [
+                { id: 'auto', label: 'Auto' },
+                { id: 'normal', label: 'College Queries' },
+                { id: 'exam', label: 'Exam Preparation' },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => onChatModeChange(m.id)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  chatMode === m.id
+                    ? 'bg-[#141414] text-white'
+                    : 'text-[#555558]'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {chatMode === 'exam' && (
             <select
-              aria-label="Mobile voice recognition language"
-              value={voiceLang}
-              onChange={(e) => onVoiceLangChange(e.target.value as VoiceLanguage)}
-              className="h-[32px] flex-1 rounded-full bg-white px-2.5 text-[11px] font-medium text-[#141414] border border-black/[0.06] focus:outline-none cursor-pointer"
+              aria-label="Marks format"
+              value={marksFormat}
+              onChange={(e) => onMarksFormatChange(e.target.value as MarksFormat)}
+              className="h-[28px] rounded-full bg-[#EEF4DE] border border-[#CBD9AA] px-2.5 text-[11px] font-semibold text-[#283B14] focus:outline-none cursor-pointer"
             >
-              {VOICE_LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.label}
+              {MARKS_FORMAT_OPTIONS.map((fmt) => (
+                <option key={fmt} value={fmt}>
+                  {fmt === 'Auto' ? 'Auto Marks' : fmt}
                 </option>
               ))}
             </select>
-
-            <button
-              type="button"
-              onClick={onToggleVoiceOutput}
-              className={`h-[32px] px-3 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                voiceOutputEnabled
-                  ? 'bg-[#0B0B0D] text-white'
-                  : 'bg-white text-[#555558] border border-black/[0.06]'
-              }`}
-            >
-              {voiceOutputEnabled ? 'Voice On' : 'Voice Off'}
-            </button>
-          </div>
-
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h2 className="hidden lg:block text-[20px] sm:text-[22px] font-bold leading-[1.15] tracking-[-0.025em] text-[#141414] truncate">
-                Chatbot Conversation
-              </h2>
-              <p className="text-[11.5px] text-[#66666A] mt-0.5 truncate">
-                {conversationTitle}
-                {activeCategory ? ` · ${activeCategory}` : ''}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setContextOpen((prev) => !prev)}
-              className={`px-2.5 py-1.5 rounded-full text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                contextOpen || hasAcademicSelection
-                  ? 'bg-[#FCE573] text-[#141414]'
-                  : 'bg-[#FAF8EE] text-[#45454A] hover:bg-[#F3EFE0]'
-              }`}
-            >
-              {contextOpen ? 'Hide Syllabus' : hasAcademicSelection ? 'Subject Set' : 'Syllabus & PDF'}
-            </button>
-          </div>
-
-          {/* Mode Switcher + Answer Length (Marks) Selector */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div
-              className="inline-flex items-center p-0.5 rounded-full bg-[#FAF8EE]"
-              role="group"
-              aria-label="Chatbot mode"
-            >
-              {(
-                [
-                  { id: 'auto', label: 'Auto' },
-                  { id: 'normal', label: 'College' },
-                  { id: 'exam', label: 'Exam Prep' },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => onChatModeChange(m.id)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                    chatMode === m.id
-                      ? 'bg-[#0B0B0D] text-white'
-                      : 'text-[#555558] hover:text-[#141414]'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <label htmlFor="marks-format-select" className="text-[11px] text-[#66666A] whitespace-nowrap">
-                Length:
-              </label>
-              <select
-                id="marks-format-select"
-                value={marksFormat}
-                onChange={(e) => onMarksFormatChange(e.target.value as MarksFormat)}
-                className="h-[30px] rounded-full bg-[#EFF3E4] px-2.5 text-[11px] font-medium text-[#141414] focus:outline-none cursor-pointer"
-              >
-                {MARKS_FORMAT_OPTIONS.map((fmt) => (
-                  <option key={fmt} value={fmt}>
-                    {fmt === 'Auto' ? 'Auto Marks' : fmt}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Search Source Mode Selector */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10.5px] font-medium text-[#66666A] whitespace-nowrap">
-              Source:
-            </span>
-            <div
-              className="inline-flex flex-wrap items-center p-0.5 rounded-full bg-[#FAF8EE] gap-0.5"
-              role="group"
-              aria-label="Search source mode"
-            >
-              {(
-                [
-                  { id: 'auto', label: 'Auto Mode' },
-                  { id: 'college', label: 'College Docs' },
-                  { id: 'web', label: 'Web Search' },
-                  { id: 'ai', label: 'AI Answer' },
-                ] as const
-              ).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => onSearchModeChange(s.id)}
-                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                    searchMode === s.id
-                      ? 'bg-[#283B14] text-white'
-                      : 'text-[#555558] hover:text-[#141414]'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Collapsible Course / Semester / Subject / Unit + Study PDF Upload */}
-          {contextOpen && (
-            <div className="rounded-2xl bg-[#FAF8EE] p-3 space-y-2 border border-black/[0.04]">
-              <div className="grid grid-cols-2 gap-2">
-                <select
-                  aria-label="Course"
-                  value={academicContext.course}
-                  onChange={(e) =>
-                    onAcademicContextChange({ ...academicContext, course: e.target.value })
-                  }
-                  className="h-[34px] rounded-xl bg-white px-2.5 text-[11.5px] text-[#141414] focus:outline-none"
-                >
-                  {COURSE_OPTIONS.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  aria-label="Semester"
-                  value={academicContext.semester}
-                  onChange={(e) =>
-                    onAcademicContextChange({ ...academicContext, semester: e.target.value })
-                  }
-                  className="h-[34px] rounded-xl bg-white px-2.5 text-[11.5px] text-[#141414] focus:outline-none"
-                >
-                  {SEMESTER_OPTIONS.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  aria-label="Subject"
-                  value={
-                    ACADEMIC_SUBJECTS.includes(
-                      academicContext.subject as (typeof ACADEMIC_SUBJECTS)[number]
-                    )
-                      ? academicContext.subject
-                      : 'Custom'
-                  }
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val !== 'Custom') {
-                      onAcademicContextChange({ ...academicContext, subject: val });
-                    }
-                  }}
-                  className="h-[34px] rounded-xl bg-white px-2.5 text-[11.5px] text-[#141414] focus:outline-none"
-                >
-                  {ACADEMIC_SUBJECTS.map((subj) => (
-                    <option key={subj} value={subj}>
-                      {subj}
-                    </option>
-                  ))}
-                  <option value="Custom">Custom Subject...</option>
-                </select>
-
-                <select
-                  aria-label="Unit"
-                  value={academicContext.unit}
-                  onChange={(e) =>
-                    onAcademicContextChange({ ...academicContext, unit: e.target.value })
-                  }
-                  className="h-[34px] rounded-xl bg-white px-2.5 text-[11.5px] text-[#141414] focus:outline-none"
-                >
-                  {UNIT_OPTIONS.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={customSubject}
-                  onChange={(e) => setCustomSubject(e.target.value)}
-                  onBlur={() => {
-                    if (customSubject.trim()) {
-                      onAcademicContextChange({
-                        ...academicContext,
-                        subject: customSubject.trim(),
-                      });
-                    }
-                  }}
-                  placeholder="Or type custom subject (e.g. Cloud Computing)"
-                  className="flex-1 min-w-[160px] h-[32px] rounded-xl bg-white px-2.5 text-[11.5px] focus:outline-none select-text"
-                />
-
-                {onUploadStudyPdf && (
-                  <>
-                    <input
-                      ref={studyPdfRef}
-                      type="file"
-                      accept="application/pdf,.pdf"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          handleQuickPdfUpload(file);
-                          e.target.value = '';
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      disabled={pdfUploading}
-                      onClick={() => studyPdfRef.current?.click()}
-                      className="h-[32px] px-3 rounded-full bg-[#0B0B0D] text-white text-[11px] font-medium whitespace-nowrap cursor-pointer disabled:opacity-50"
-                    >
-                      {pdfUploading ? 'Indexing PDF...' : '+ Study PDF'}
-                    </button>
-                  </>
-                )}
-              </div>
-
-              {pdfNotice && (
-                <p className="text-[11px] text-[#283B14] font-medium">{pdfNotice}</p>
-              )}
-            </div>
           )}
         </div>
-      </div>
 
-      {/* Chat Messages Thread */}
-      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-2.5 sm:px-5 py-2.5 sm:py-3 flex flex-col gap-3 sm:gap-3.5">
-        {messages.map((msg, idx) => {
-          const ts = formatMsgTime(msg);
-          if (msg.sender === 'ai') {
-            const isSpeakingThis = speakingMsgId === msg.id;
-            const isWelcome = msg.id === 'welcome-ai';
-            const parsedSources = (msg.sources || []).map(parseSourceCitation);
-            const hasWebSources = parsedSources.some((s) => s.sourceType === 'web');
-            const hasCollegeSources = parsedSources.some((s) => s.sourceType === 'college');
-            const derivedStrategyLabel =
-              msg.sourceStrategy === 'combined' || (hasWebSources && hasCollegeSources)
-                ? 'College Docs + Live Web'
-                : msg.sourceStrategy === 'web' || hasWebSources
-                ? 'Live Web Research'
-                : msg.sourceStrategy === 'college' || hasCollegeSources
-                ? 'Verified College Docs'
-                : !isWelcome
-                ? 'AI Explanation'
-                : null;
-
-            const metaLine = [
-              msg.mode === 'exam' ? 'Exam Prep' : msg.mode === 'normal' ? 'College Query' : null,
-              msg.marksFormat && msg.marksFormat !== 'College Query' ? msg.marksFormat : null,
-              msg.subject && msg.subject !== 'General Academic' ? msg.subject : null,
-              derivedStrategyLabel,
-            ]
-              .filter(Boolean)
-              .join(' · ');
-
-            return (
-              <div key={msg.id} className="flex items-start gap-2.5 w-full">
-                <div className="hidden sm:flex w-[30px] h-[30px] rounded-full bg-[#FAF8EE] items-center justify-center shrink-0 mt-0.5">
-                  <ArobixLogo size={15} />
-                </div>
-
-                <div className="flex-1 min-w-0 flex flex-col items-start w-full max-w-full sm:max-w-[94%]">
-                  <div className="bg-[#EFF3E4] rounded-[16px] sm:rounded-[18px] sm:rounded-tl-[4px] px-3.5 sm:px-4 py-3 w-full">
-                    {/* Compact inline AI badge on mobile so answer spans 100% full width */}
-                    <div className="flex sm:hidden items-center gap-1.5 mb-1.5">
-                      <span className="w-[20px] h-[20px] rounded-full bg-white flex items-center justify-center shrink-0">
-                        <ArobixLogo size={11} />
-                      </span>
-                      <span className="text-[11px] font-semibold text-[#141414]">Arobix AI</span>
-                      {metaLine && (
-                        <span className="text-[10px] font-medium text-[#4B5542] truncate">
-                          · {metaLine}
-                        </span>
-                      )}
-                    </div>
-
-                    {metaLine && (
-                      <div className="hidden sm:block mb-1.5 text-[10.5px] font-medium text-[#4B5542]">
-                        {metaLine}
-                      </div>
-                    )}
-
-                    {msg.searchUnavailableReason && (
-                      <div className="mb-2 rounded-xl bg-[#FCE573]/55 border border-black/[0.08] px-2.5 py-1.5 text-[11px] text-[#3F3A16]">
-                        {msg.searchUnavailableReason}
-                      </div>
-                    )}
-
-                    <AcademicAnswerRenderer text={msg.text} />
-
-                    {parsedSources.length > 0 && (
-                      <div className="mt-2.5 pt-2 border-t border-black/[0.07] space-y-1.5">
-                        <p className="text-[10.5px] font-semibold text-[#283B14] uppercase tracking-wide">
-                          Sources ({parsedSources.length})
-                        </p>
-                        <div className="space-y-1">
-                          {parsedSources.map((src, sIdx) => (
-                            <div
-                              key={`${msg.id}-src-${sIdx}`}
-                              className="rounded-xl bg-white/80 px-2.5 py-1.5 text-[11px] border border-black/[0.04] flex flex-col gap-0.5"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-[#141414] truncate">
-                                  {src.title}
-                                </span>
-                                <span className="shrink-0 text-[9.5px] font-semibold px-1.5 py-0.5 rounded bg-[#FAF8EE] text-[#4B5542]">
-                                  {src.sourceType === 'web' ? src.siteName : 'College Doc'}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-[#555558]">
-                                {src.domain && src.domain !== 'college-kb' && (
-                                  <span>{src.domain}</span>
-                                )}
-                                {src.publishedDate && (
-                                  <span>Updated: {src.publishedDate}</span>
-                                )}
-                                {src.url && (
-                                  <a
-                                    href={src.url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-[#1D4ED8] hover:underline font-medium break-all"
-                                  >
-                                    Visit source ↗
-                                  </a>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Study & Voice Action Bar */}
-                    <div className="mt-2.5 pt-2 border-t border-black/[0.06] flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] text-[#555558]">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {isSpeakingThis ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={handlePauseResumeSpeech}
-                              className="px-2.5 py-1 rounded-full bg-white text-[#141414] font-medium hover:bg-[#FAF8EE] cursor-pointer"
-                            >
-                              {isSpeechPaused ? 'Resume' : 'Pause'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleStopSpeech}
-                              className="px-2.5 py-1 rounded-full bg-white text-[#B91C1C] font-medium hover:bg-red-50 cursor-pointer"
-                            >
-                              Stop
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleSpeak(msg.id, msg.text)}
-                            className="px-2.5 py-1 rounded-full bg-white/95 text-[#141414] font-medium hover:bg-white cursor-pointer"
-                          >
-                            Listen
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(msg.id, msg.text)}
-                          className="px-2.5 py-1 rounded-full bg-white/95 text-[#141414] font-medium hover:bg-white cursor-pointer"
-                        >
-                          {copiedId === msg.id ? 'Copied' : 'Copy'}
-                        </button>
-
-                        {!isWelcome && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                downloadAnswerAsPdf({
-                                  title: findPrecedingQuestion(idx).slice(0, 90),
-                                  question: findPrecedingQuestion(idx),
-                                  answer: msg.text,
-                                  subject: msg.subject || academicContext.subject,
-                                  course: academicContext.course,
-                                  semester: academicContext.semester,
-                                  marksFormat: msg.marksFormat,
-                                  sources: msg.sources,
-                                })
-                              }
-                              className="px-2.5 py-1 rounded-full bg-white/95 text-[#141414] font-medium hover:bg-white cursor-pointer"
-                            >
-                              PDF
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleSave(msg, idx)}
-                              className="px-2.5 py-1 rounded-full bg-white/95 text-[#141414] font-medium hover:bg-white cursor-pointer"
-                            >
-                              {savedId === msg.id ? 'Saved!' : 'Save Note'}
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={isGenerating}
-                              onClick={() => onTransformAnswer(msg, 'regenerate')}
-                              className="px-2.5 py-1 rounded-full bg-white/95 text-[#141414] font-medium hover:bg-white disabled:opacity-50 cursor-pointer"
-                            >
-                              Regenerate
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={isGenerating}
-                              onClick={() => onTransformAnswer(msg, 'shorter')}
-                              className="px-2.5 py-1 rounded-full bg-white/95 text-[#141414] font-medium hover:bg-white disabled:opacity-50 cursor-pointer"
-                            >
-                              Shorter
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={isGenerating}
-                              onClick={() => onTransformAnswer(msg, 'simple')}
-                              className="px-2.5 py-1 rounded-full bg-white/95 text-[#141414] font-medium hover:bg-white disabled:opacity-50 cursor-pointer"
-                            >
-                              Simple
-                            </button>
-                          </>
-                        )}
-                      </div>
-                      {ts && <span className="tabular-nums text-[10px] text-[#78787D] ml-auto">{ts}</span>}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          }
-
-          return (
-            <div key={msg.id} className="flex flex-col items-end pl-4 sm:pl-6">
-              <div className="bg-[#FCE573] rounded-[18px] rounded-br-[4px] px-3.5 py-2.5 max-w-[90%] sm:max-w-[85%]">
-                <p className="text-[12.5px] sm:text-[13px] leading-[1.48] text-[#1A1A1C] whitespace-pre-wrap select-text">
-                  {msg.text}
-                </p>
-              </div>
-              {ts && (
-                <span className="mt-1 pr-1 text-[10px] text-[#78787D] tabular-nums">{ts}</span>
-              )}
-            </div>
-          );
-        })}
-
-        {/* Sample Exam & College Quick Prompts on fresh session */}
-        {messages.length <= 1 && !isGenerating && (
-          <div className="pt-1 space-y-2">
-            <p className="text-[11px] font-semibold text-[#555558]">
-              Try Exam Prep &amp; College Queries
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {EXAM_SAMPLE_PROMPTS.slice(0, 4).map((sample) => (
-                <button
-                  key={sample}
-                  type="button"
-                  onClick={() => onSendMessage(sample)}
-                  className="text-left px-3 py-1.5 rounded-2xl bg-[#FAF8EE] hover:bg-[#F3EFE0] text-[11.5px] text-[#141414] transition-colors cursor-pointer"
-                >
-                  {sample}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {isGenerating && (
-          <div className="flex items-end gap-2.5 w-full">
-            <div className="hidden sm:flex w-[30px] h-[30px] rounded-full bg-[#FAF8EE] items-center justify-center shrink-0">
-              <ArobixLogo size={15} />
-            </div>
-            <div className="w-full sm:w-auto bg-[#EFF3E4] rounded-[16px] sm:rounded-[18px] sm:rounded-bl-[4px] px-4 py-2.5">
-              <p className="text-[12.5px] text-[#555558]">
-                {searchMode === 'web' || searchMode === 'auto'
-                  ? 'Searching sources & preparing structured answer...'
-                  : 'Preparing structured answer...'}
-              </p>
-            </div>
-          </div>
-        )}
-
-        {errorMessage && (
-          <div className="rounded-2xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-[12px] text-[#B91C1C] flex items-center justify-between gap-2">
-            <span>{errorMessage}</span>
-            {onRetryLast && (
-              <button
-                type="button"
-                onClick={onRetryLast}
-                className="px-3 py-1.5 rounded-full bg-[#B91C1C] text-white text-[11px] font-medium shrink-0 cursor-pointer"
-              >
-                Retry
-              </button>
-            )}
-          </div>
-        )}
-
-        {speechError && (
-          <div className="rounded-2xl bg-[#FAF8EE] border border-black/10 px-3 py-2 text-[11.5px] text-[#555558] flex items-center justify-between gap-2">
-            <span>{speechError}</span>
-            <button
-              type="button"
-              onClick={() => setSpeechError(null)}
-              className="text-[11px] font-semibold text-[#141414] cursor-pointer"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        <div ref={bottomRef} />
-      </div>
-
-      {/* Pinned Bottom Voice Preview + Attachment + Input Composer */}
-      <div className="shrink-0 px-2.5 sm:px-4 py-2 sm:py-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-black/[0.05] bg-white space-y-2">
         {(isListening || recognizedText) && (
           <div className="rounded-2xl bg-[#FAF8EE] p-2.5 space-y-2 border border-black/5">
             <div className="flex items-center justify-between">
@@ -1148,18 +1123,117 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="flex items-center gap-2">
+        {pdfNotice && (
+          <div className="flex items-center justify-between rounded-xl bg-[#EFF3E4] px-3 py-1.5 text-[11.5px] text-[#283B14]">
+            <span className="truncate">{pdfNotice}</span>
+            <button
+              type="button"
+              onClick={() => setPdfNotice(null)}
+              className="ml-2 font-semibold text-[#283B14] cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {onUploadStudyPdf && (
+          <input
+            ref={studyPdfRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                handleQuickPdfUpload(file);
+                e.target.value = '';
+              }
+            }}
+          />
+        )}
+
+        {onAttachImage && (
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                onAttachImage(file);
+                e.target.value = '';
+              }
+            }}
+          />
+        )}
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex items-center gap-1 rounded-[24px] bg-[#FAF6E8] border border-[#E2D8BC] px-1.5 py-1"
+        >
+          {onUploadStudyPdf && (
+            <button
+              type="button"
+              disabled={pdfUploading}
+              onClick={() => studyPdfRef.current?.click()}
+              aria-label="Upload study PDF"
+              className="w-[38px] h-[38px] rounded-full flex items-center justify-center text-[#45454A] shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path
+                  d="M11.5 5.5L6.5 10.5C5.39543 11.6046 5.39543 13.3954 6.5 14.5C7.60457 15.6046 9.39543 15.6046 10.5 14.5L15.8 9.2C17.4569 7.54315 17.4569 4.85685 15.8 3.2C14.1431 1.54315 11.4569 1.54315 9.8 3.2L4.2 8.8"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          )}
+
+          {onAttachImage && (
+            <button
+              type="button"
+              onClick={() => imageInputRef.current?.click()}
+              aria-label="Attach image"
+              className="w-[38px] h-[38px] rounded-full flex items-center justify-center text-[#45454A] shrink-0 cursor-pointer"
+            >
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path
+                  d="M3.5 7.5C3.5 6.39543 4.39543 5.5 5.5 5.5H7.2L8.3 4H11.7L12.8 5.5H14.5C15.6046 5.5 16.5 6.39543 16.5 7.5V14.5C16.5 15.6046 15.6046 16.5 14.5 16.5H5.5C4.39543 16.5 3.5 15.6046 3.5 14.5V7.5Z"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinejoin="round"
+                />
+                <circle cx="10" cy="10.8" r="2.5" stroke="currentColor" strokeWidth="1.4" />
+              </svg>
+            </button>
+          )}
+
+          <input
+            ref={composerInputRef}
+            type="text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={
+              chatMode === 'exam'
+                ? 'Ask 2/5/10/15-mark topic...'
+                : 'Ask Arobix anything...'
+            }
+            className="flex-1 min-w-0 h-[38px] bg-transparent px-1.5 text-[13.5px] text-[#141414] placeholder:text-[#726E64] focus:outline-none select-text"
+          />
+
           <button
             type="button"
             onClick={startVoiceRecognition}
             aria-label={isListening ? 'Stop microphone' : 'Speak question'}
-            className={`w-[44px] h-[44px] lg:w-[40px] lg:h-[40px] rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+            className={`w-[38px] h-[38px] rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
               isListening
                 ? 'bg-[#DC2626] text-white'
-                : 'bg-[#FAF1E0] text-[#18181B] hover:bg-[#F3E5CA]'
+                : 'bg-[#FCE573]/80 text-[#141414]'
             }`}
           >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <rect x="9" y="3.5" width="6" height="10.5" rx="3" stroke="currentColor" strokeWidth="1.8" />
               <path
                 d="M6.2 10.5C6.2 13.7033 8.79675 16.3 12 16.3C15.2033 16.3 17.8 13.7033 17.8 10.5"
@@ -1171,25 +1245,13 @@ export const ArobixChatPanel: React.FC<ArobixChatPanelProps> = ({
             </svg>
           </button>
 
-          <input
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder={
-              chatMode === 'exam'
-                ? 'Ask 2/5/10/15-mark question or topic...'
-                : 'Ask about exams, fees, syllabus, PHP, MVC...'
-            }
-            className="flex-1 min-w-0 h-[44px] lg:h-[40px] rounded-full bg-[#FAF8EE] px-4 text-[13px] text-[#141414] placeholder:text-[#78787D] focus:outline-none focus:ring-1 focus:ring-[#141414]/20 select-text"
-          />
-
           <button
             type="submit"
             disabled={!draft.trim() || isGenerating}
             aria-label="Send message"
-            className="w-[44px] h-[44px] lg:w-[40px] lg:h-[40px] rounded-full bg-[#0B0B0D] text-white flex items-center justify-center shrink-0 hover:bg-[#1E1E22] disabled:opacity-45 active:scale-95 transition-all cursor-pointer"
+            className="w-[38px] h-[38px] rounded-full bg-[#141414] text-white flex items-center justify-center shrink-0 disabled:opacity-35 active:scale-95 transition-all cursor-pointer"
           >
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path
                 d="M3 8H13M13 8L8.5 3.5M13 8L8.5 12.5"
                 stroke="currentColor"

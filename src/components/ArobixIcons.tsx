@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import arobixRobotImg from '../assets/images/arobix_hero_robot_1795844326363.jpg';
 
 const LOGO_SIZE_CLASS: Record<number, string> = {
   15: 'w-6 h-6',
@@ -31,6 +32,44 @@ export const ArobixLogo: React.FC<{ size?: number }> = ({ size = 20 }) => {
         alt="Chatbot logo"
         onError={() => setImgFailed(true)}
         className="w-full h-full object-cover scale-[1.85] pointer-events-none select-none"
+      />
+    </span>
+  );
+};
+
+export type RobotAvatarVariant = 'sm' | 'md' | 'welcome-mobile' | 'welcome-desktop';
+
+const ROBOT_VARIANT_CLASSES: Record<RobotAvatarVariant, string> = {
+  sm: 'w-6 h-6 rounded-full border border-[#E2D7BA] bg-[#FAF5E4]',
+  md: 'w-8 h-8 rounded-full border border-[#E2D7BA] bg-[#FAF5E4]',
+  'welcome-mobile':
+    'w-14 h-14 rounded-[18px] border border-[#E3D7B8] bg-[#FAF5E4] shadow-[0_10px_22px_-10px_rgba(148,108,42,0.28)]',
+  'welcome-desktop':
+    'w-20 h-20 rounded-[24px] border border-[#E3D7B8] bg-[#FAF5E4] shadow-[0_14px_30px_-12px_rgba(148,108,42,0.3)]',
+};
+
+export const ArobixRobotAvatar: React.FC<{
+  variant?: RobotAvatarVariant;
+  alt?: string;
+}> = ({ variant = 'md', alt = 'Arobix mini robot assistant' }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const containerClass = ROBOT_VARIANT_CLASSES[variant];
+
+  if (imgFailed) {
+    return (
+      <span className={`${containerClass} overflow-hidden flex items-center justify-center shrink-0`}>
+        <ArobixLogo size={variant === 'sm' ? 15 : 18} />
+      </span>
+    );
+  }
+
+  return (
+    <span className={`${containerClass} overflow-hidden flex items-center justify-center shrink-0`}>
+      <img
+        src={arobixRobotImg}
+        alt={alt}
+        onError={() => setImgFailed(true)}
+        className="w-full h-full object-cover object-[center_20%] scale-[1.18] pointer-events-none select-none"
       />
     </span>
   );

@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import type { IncomingMessage, ServerResponse } from 'http';
 import path from 'path';
-import { GoogleGenAI, Content, Part } from '@google/genai';
+import { GoogleGenAI, Content, Part, ThinkingLevel } from '@google/genai';
 import {
   detectSearchStrategy,
   extractGoogleGroundingCitations,
@@ -649,30 +649,80 @@ function chunkText(text: string, maxChars = 1100, overlap = 160): string[] {
 }
 
 function isRateLimitError(err: unknown): boolean {
+  const status = getErrorStatusCode(err);
   const msg = err instanceof Error ? err.message : String(err);
-  return msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
+  return status === 429 || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
 }
 
-async function generateWithRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+function isTimeoutError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const code = getErrorCode(err);
+  return (
+    err.message === 'AI_TIMEOUT' ||
+    err.message === 'SEARCH_TIMEOUT' ||
+    err.name === 'AbortError' ||
+    err.name === 'TimeoutError' ||
+    code === 'ETIMEDOUT' ||
+    code === 'UND_ERR_CONNECT_TIMEOUT' ||
+    code === 'UND_ERR_HEADERS_TIMEOUT' ||
+    err.message.toLowerCase().includes('timed out') ||
+    err.message.toLowerCase().includes('timeout')
+  );
+}
+
+function isNetworkError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const code = getErrorCode(err);
+  const lower = err.message.toLowerCase();
+  return (
+    code === 'ECONNRESET' ||
+    code === 'ECONNREFUSED' ||
+    code === 'ENOTFOUND' ||
+    code === 'EAI_AGAIN' ||
+    lower.includes('fetch failed') ||
+    lower.includes('network') ||
+    lower.includes('socket hang up')
+  );
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label = 'AI_TIMEOUT'): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(label)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function generateWithRetry<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       return await fn();
     } catch (err: unknown) {
       lastErr = err;
+      const status = getErrorStatusCode(err);
       const msg = err instanceof Error ? err.message : String(err);
       const isRateLimit = isRateLimitError(err);
       const isRetryable =
+        status === 503 ||
+        status === 502 ||
+        status === 500 ||
         msg.includes('503') ||
         msg.includes('UNAVAILABLE') ||
         msg.includes('500') ||
         msg.includes('INTERNAL') ||
-        isRateLimit;
-      // Retry 429 at most once briefly so we fail fast to fallback model without hanging
-      if (!isRetryable || attempt === maxRetries || (isRateLimit && attempt >= 1)) {
+        isRateLimit ||
+        isNetworkError(err);
+      if (!isRetryable || attempt === maxRetries) {
         throw err;
       }
-      const delayMs = isRateLimit ? 1500 : 1000 * Math.pow(2, attempt);
+      const delayMs = isRateLimit ? 900 : 400 * (attempt + 1);
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
@@ -728,6 +778,7 @@ function checkApiRateLimit(
     res.setHeader('Retry-After', String(retrySec));
     sendJson(res, 429, {
       success: false,
+      errorCode: 'RATE_LIMIT',
       error: `Too many requests from your connection. Please wait ${retrySec} seconds and try again.`,
     });
     return false;
@@ -742,10 +793,33 @@ function checkApiRateLimit(
   return true;
 }
 
+function getErrorCode(err: unknown): string | undefined {
+  if (typeof err !== 'object' || err === null) return undefined;
+  const obj = err as { code?: unknown; cause?: unknown };
+  if (typeof obj.code === 'string' && obj.code) return obj.code;
+  if (typeof obj.cause === 'object' && obj.cause !== null && 'code' in obj.cause) {
+    const c = (obj.cause as { code?: unknown }).code;
+    if (typeof c === 'string' && c) return c;
+  }
+  return undefined;
+}
+
 function getErrorStatusCode(err: unknown): number | undefined {
-  if (typeof err === 'object' && err !== null && 'status' in err) {
-    const val = Number((err as { status?: unknown }).status);
-    if (Number.isFinite(val)) return val;
+  if (typeof err === 'object' && err !== null) {
+    const obj = err as { status?: unknown; statusCode?: unknown; cause?: unknown };
+    const direct = Number(obj.status ?? obj.statusCode);
+    if (Number.isFinite(direct) && direct >= 100 && direct <= 599) return direct;
+    if (typeof obj.cause === 'object' && obj.cause !== null) {
+      const nested = Number(
+        (obj.cause as { status?: unknown; statusCode?: unknown }).status ??
+          (obj.cause as { status?: unknown; statusCode?: unknown }).statusCode
+      );
+      if (Number.isFinite(nested) && nested >= 100 && nested <= 599) return nested;
+    }
+  }
+  if (err instanceof Error) {
+    const match = err.message.match(/\b(400|401|403|404|408|413|429|500|502|503|504)\b/);
+    if (match) return Number(match[1]);
   }
   return undefined;
 }
@@ -827,10 +901,17 @@ export async function handleApiParsePdf(req: ApiRequest, res: ApiResponse): Prom
 
     try {
       const ai = getGeminiClient();
-      const summaryRes = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: `Summarize the following academic/college PDF document ("${safeFileName}") in 2 concise, factual sentences without adding any external details:\n\n${rawText.slice(0, 6000)}`,
-      });
+      const summaryRes = await withTimeout(
+        ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: `Summarize the following academic/college PDF document ("${safeFileName}") in 2 concise, factual sentences without adding any external details:\n\n${rawText.slice(0, 6000)}`,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
+        }),
+        12000,
+        'AI_TIMEOUT'
+      );
       if (summaryRes.text?.trim()) {
         summary = summaryRes.text.trim().slice(0, 1500);
       }
@@ -870,6 +951,11 @@ export async function handleApiParsePdf(req: ApiRequest, res: ApiResponse): Prom
 }
 
 export async function handleApiChat(req: ApiRequest, res: ApiResponse): Promise<void> {
+  const reqStartMs = Date.now();
+  const requestId = crypto.randomUUID().slice(0, 8);
+  let diagnosticStage = 'init';
+  let activeModel = 'gemini-4-hydrogen';
+
   try {
     if (!handleApiPreflightAndOrigin(req, res)) return;
     if (req.method !== 'POST') {
@@ -1200,21 +1286,45 @@ ${
     let response;
     let googleCitations: WebSourceCitation[] = [];
 
+    // Use ThinkingLevel.LOW for fast conversational/short answers and ThinkingLevel.MEDIUM
+    // for 10/15-mark comprehensive answers so gemini-4-hydrogen responds reliably within serverless budgets.
+    const preferredThinkingLevel =
+      !transformAction &&
+      resolvedMode === 'exam' &&
+      (resolvedMarks === '10 Marks' || resolvedMarks === '15 Marks' || resolvedMarks === 'Detailed Notes')
+        ? ThinkingLevel.MEDIUM
+        : ThinkingLevel.LOW;
+
     const generateWithModelFallback = async () => {
+      diagnosticStage = 'gemini-primary';
+      activeModel = 'gemini-4-hydrogen';
       try {
-        return await generateWithRetry(() =>
-          ai.models.generateContent({
-            model: 'gemini-4-hydrogen',
-            contents,
-            config: {
-              systemInstruction,
-            },
-          })
+        return await generateWithRetry(
+          () =>
+            withTimeout(
+              ai.models.generateContent({
+                model: 'gemini-4-hydrogen',
+                contents,
+                config: {
+                  systemInstruction,
+                  thinkingConfig: { thinkingLevel: preferredThinkingLevel },
+                },
+              }),
+              18000,
+              'AI_TIMEOUT'
+            ),
+          0
         );
       } catch (primaryErr: unknown) {
+        const primaryStatus = getErrorStatusCode(primaryErr);
         const primaryMsg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
         const shouldFallback =
           isRateLimitError(primaryErr) ||
+          isTimeoutError(primaryErr) ||
+          isNetworkError(primaryErr) ||
+          primaryStatus === 503 ||
+          primaryStatus === 502 ||
+          primaryStatus === 500 ||
           primaryMsg.includes('503') ||
           primaryMsg.includes('UNAVAILABLE') ||
           primaryMsg.includes('500') ||
@@ -1222,37 +1332,50 @@ ${
         if (!shouldFallback) {
           throw primaryErr;
         }
-        console.warn('Primary model gemini-4-hydrogen unavailable; retrying with gemini-3.1-flash-lite.');
+        console.warn('[api/chat] primary model fallback triggered:', {
+          requestId,
+          primaryModel: 'gemini-4-hydrogen',
+          primaryStatus: primaryStatus ?? null,
+          reason: primaryMsg.slice(0, 120),
+          elapsedMs: Date.now() - reqStartMs,
+        });
+        diagnosticStage = 'gemini-fallback';
+        activeModel = 'gemini-3.1-flash-lite';
         return await generateWithRetry(
           () =>
-            ai.models.generateContent({
-              model: 'gemini-3.1-flash-lite',
-              contents,
-              config: {
-                systemInstruction,
-              },
-            }),
+            withTimeout(
+              ai.models.generateContent({
+                model: 'gemini-3.1-flash-lite',
+                contents,
+                config: {
+                  systemInstruction,
+                },
+              }),
+              22000,
+              'AI_TIMEOUT'
+            ),
           1
         );
       }
     };
 
     if (useGeminiGoogleSearch && Date.now() >= googleSearchCooldownUntil) {
+      diagnosticStage = 'gemini-google-search';
+      activeModel = 'gemini-4-hydrogen';
       try {
-        const timeoutPromise = new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('SEARCH_TIMEOUT')), 18000)
-        );
-        response = await Promise.race([
+        response = await withTimeout(
           ai.models.generateContent({
             model: 'gemini-4-hydrogen',
             contents,
             config: {
               systemInstruction,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
               tools: [{ googleSearch: {} }],
             },
           }),
-          timeoutPromise,
-        ]);
+          10000,
+          'SEARCH_TIMEOUT'
+        );
 
         googleCitations = extractGoogleGroundingCitations(
           response.candidates?.[0]?.groundingMetadata
@@ -1266,10 +1389,13 @@ ${
             'Live web search did not return verifiable external pages for this query; answered using available AI and college knowledge (live web sources not verified).';
         }
       } catch (googleSearchErr: unknown) {
+        const gStatus = getErrorStatusCode(googleSearchErr);
         const gMsg =
           googleSearchErr instanceof Error ? googleSearchErr.message : String(googleSearchErr);
         if (
-          gMsg.includes('403') ||
+          gStatus === 401 ||
+          gStatus === 403 ||
+          gStatus === 404 ||
           gMsg.includes('PERMISSION_DENIED') ||
           gMsg.includes('API_KEY_INVALID') ||
           gMsg.includes('NOT_FOUND')
@@ -1296,7 +1422,22 @@ ${
       response = await generateWithModelFallback();
     }
 
-    const answer = response.text?.trim() || UNAVAILABLE_FALLBACK;
+    const extractedText = response.text?.trim();
+    const finishReason = response.candidates?.[0]?.finishReason;
+    if (!extractedText) {
+      if (safeSearchMode === 'college' || (resolvedMode === 'normal' && !searchPlan.needsWebSearch)) {
+        // Strict college-docs mode permits verified unavailable fallback
+      } else {
+        const emptyErr = new Error(
+          finishReason && finishReason !== 'STOP'
+            ? `AI_EMPTY_RESPONSE:${finishReason}`
+            : 'AI_EMPTY_RESPONSE'
+        );
+        throw emptyErr;
+      }
+    }
+
+    const answer = extractedText || UNAVAILABLE_FALLBACK;
     const isUnavailable = answer.trim().startsWith("I couldn't find verified information about this");
 
     const collegeCitations: WebSourceCitation[] = isUnavailable
@@ -1369,42 +1510,75 @@ ${
       setCachedAiResponse(cacheKey, responsePayload);
     }
 
+    console.info('[api/chat] success', {
+      requestId,
+      status: 200,
+      durationMs: Date.now() - reqStartMs,
+      model: activeModel,
+      resolvedMode,
+      strategy: finalStrategy,
+      searchPerformed,
+    });
+
     return sendJson(res, 200, responsePayload);
   } catch (err: unknown) {
+    const durationMs = Date.now() - reqStartMs;
+
     if (err instanceof InvalidAuthTokenError) {
+      console.warn('[api/chat] auth error', { requestId, status: 401, durationMs });
       return sendJson(res, 401, {
         success: false,
+        errorCode: 'AUTH_INVALID',
         error: 'Authentication session is invalid or expired. Please sign in again.',
       });
     }
     if (err instanceof PayloadTooLargeError) {
+      console.warn('[api/chat] payload too large', { requestId, status: 413, durationMs });
       return sendJson(res, 413, {
         success: false,
+        errorCode: 'PAYLOAD_TOO_LARGE',
         error: 'Request payload is too large. Please reduce attachment or document size.',
       });
     }
     if (err instanceof InvalidJsonError) {
-      return sendJson(res, 400, { success: false, error: 'Invalid JSON request payload.' });
+      console.warn('[api/chat] invalid json', { requestId, status: 400, durationMs });
+      return sendJson(res, 400, {
+        success: false,
+        errorCode: 'INVALID_REQUEST',
+        error: 'Invalid JSON request payload.',
+      });
     }
 
     const status = getErrorStatusCode(err);
+    const errCode = getErrorCode(err);
     const msg = err instanceof Error ? err.message : String(err);
-    console.error('Gemini /api/chat error:', status ?? '', msg.slice(0, 240));
+
+    console.error('[api/chat] error', {
+      requestId,
+      stage: diagnosticStage,
+      model: activeModel,
+      durationMs,
+      upstreamStatus: status ?? null,
+      upstreamCode: errCode ?? null,
+      message: msg.slice(0, 220),
+    });
 
     if (msg === 'MISSING_GEMINI_KEY') {
       return sendJson(res, 503, {
         success: false,
+        errorCode: 'MISSING_API_KEY',
         error:
-          'AI service is not configured yet. Please ensure GEMINI_API_KEY is configured in Settings > Secrets.',
+          'AI service is not configured. Ensure GEMINI_API_KEY is set in your server environment or Settings > Secrets.',
       });
     }
     if (status === 429 || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
       const zeroQuota = msg.includes('limit: 0');
       return sendJson(res, 429, {
         success: false,
+        errorCode: 'RATE_LIMIT',
         error: zeroQuota
-          ? 'Your Gemini API key has zero available quota for this model/tier. Please select a billing-enabled or active GEMINI_API_KEY in Settings > Secrets.'
-          : 'AI rate limit or free-tier quota reached. Please wait 15–30 seconds and try again, or select a billing-enabled key in Settings > Secrets to increase quota.',
+          ? 'Gemini API quota is exhausted (limit: 0) for this key or model tier. Check billing and quota in Settings > Secrets.'
+          : 'AI rate limit or quota exceeded. Please wait 15–30 seconds and try again.',
       });
     }
     if (
@@ -1412,29 +1586,67 @@ ${
       status === 403 ||
       msg.includes('403') ||
       msg.includes('PERMISSION_DENIED') ||
-      msg.includes('API_KEY_INVALID')
+      msg.includes('API_KEY_INVALID') ||
+      msg.includes('UNAUTHENTICATED')
     ) {
-      return sendJson(res, 403, {
+      return sendJson(res, status === 401 ? 401 : 403, {
         success: false,
-        error: 'AI API key is invalid or unauthorized. Please check Settings > Secrets.',
+        errorCode: 'AI_AUTH_ERROR',
+        error:
+          'AI API authentication failed (invalid or unauthorized GEMINI_API_KEY). Verify the server environment key.',
       });
     }
     if (status === 404 || msg.includes('404') || msg.includes('NOT_FOUND')) {
       return sendJson(res, 502, {
         success: false,
-        error: 'Configured Gemini model was not found. Please verify the model name.',
+        errorCode: 'MODEL_NOT_FOUND',
+        error: `Configured AI model (${activeModel}) is unavailable or not found for this API key.`,
       });
     }
     if (status === 400 || msg.includes('INVALID_ARGUMENT')) {
       return sendJson(res, 400, {
         success: false,
-        error: 'The AI request could not be processed due to invalid input parameters.',
+        errorCode: 'INVALID_REQUEST',
+        error: 'The AI request could not be processed due to invalid input parameters or attachment format.',
+      });
+    }
+    if (isTimeoutError(err) || status === 504) {
+      return sendJson(res, 504, {
+        success: false,
+        errorCode: 'AI_TIMEOUT',
+        error: 'The AI assistant took too long to respond and timed out. Please try a shorter query or retry.',
+      });
+    }
+    if (
+      status === 503 ||
+      msg.includes('UNAVAILABLE') ||
+      msg.toLowerCase().includes('overloaded')
+    ) {
+      return sendJson(res, 503, {
+        success: false,
+        errorCode: 'AI_UNAVAILABLE',
+        error: 'The Gemini AI service is temporarily overloaded or unavailable. Please try again in a moment.',
+      });
+    }
+    if (
+      status === 502 ||
+      status === 500 ||
+      msg.startsWith('AI_EMPTY_RESPONSE') ||
+      isNetworkError(err)
+    ) {
+      return sendJson(res, 502, {
+        success: false,
+        errorCode: 'AI_PROVIDER_ERROR',
+        error: msg.startsWith('AI_EMPTY_RESPONSE:SAFETY')
+          ? 'The AI response was filtered by safety policies. Please rephrase your question.'
+          : 'Upstream AI provider error while generating the response. Please try again.',
       });
     }
 
     return sendJson(res, 500, {
       success: false,
-      error: 'Unable to reach the AI assistant right now. Please try again in a moment.',
+      errorCode: 'INTERNAL_ERROR',
+      error: 'Internal backend error while processing your chat request.',
     });
   }
 }

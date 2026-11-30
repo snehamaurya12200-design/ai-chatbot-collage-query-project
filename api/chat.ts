@@ -1,5 +1,7 @@
 import { ApiRequest, ApiResponse, handleApiChat, sendJson } from '../serverHandlers.js';
 
+export const maxDuration = 60;
+
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
   try {
     await handleApiChat(req, res);
@@ -7,7 +9,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     console.error('Unhandled /api/chat error:', err instanceof Error ? err.message : String(err));
     sendJson(res, 500, {
       success: false,
-      error: 'Unable to reach the AI assistant right now. Please try again in a moment.',
+      errorCode: 'INTERNAL_ERROR',
+      error: 'Unexpected backend error in /api/chat handler.',
     });
   }
 }

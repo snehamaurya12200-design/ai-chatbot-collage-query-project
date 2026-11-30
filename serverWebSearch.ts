@@ -488,7 +488,7 @@ async function fetchPublicEducationalSearch(query: string): Promise<{
   results: WebSearchResultItem[];
 }> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 6500);
+  const timeout = setTimeout(() => controller.abort(), 3500);
   const headers = {
     'User-Agent': 'ArobixCollegeAssistant/1.0 (Educational Research)',
     Accept: 'application/json',
@@ -642,7 +642,7 @@ export async function runExternalSearchApi(query: string): Promise<{
   const serpKey = process.env.SERPAPI_API_KEY?.trim();
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8500);
+  const timeout = setTimeout(() => controller.abort(), 4500);
 
   try {
     if (tavilyKey) {

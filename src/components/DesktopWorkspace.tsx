@@ -1,15 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import heroRobotImg from '../assets/images/arobix_hero_robot_1795844326363.jpg';
 import defaultAvatarImg from '../assets/images/arobix_user_avatar_1795844325963.jpg';
-import {
-  ArobixLogo,
-  EmailMailboxIcon,
-  FlameTranslateIcon,
-  FolderArchiveIcon,
-  SmartRobotIcon,
-  StudyBooksIcon,
-  TaskCheckIcon,
-} from './ArobixIcons';
+import { ArobixLogo } from './ArobixIcons';
 import { AcademicAnswerRenderer } from './AcademicAnswerRenderer';
 import { DesktopChatView } from './DesktopChatView';
 import {
@@ -26,8 +17,6 @@ import {
   AcademicContext,
   CategoryKey,
   ChatMode,
-  COLLEGE_CATEGORIES,
-  CollegeCategory,
   CollegeFaq,
   CollegeNotice,
   COURSE_OPTIONS,
@@ -41,13 +30,7 @@ import {
 } from '../lib/seedData';
 import { VOICE_LANGUAGES, VoiceLanguage } from '../lib/speech';
 
-export type DesktopSection =
-  | 'dashboard'
-  | 'chat'
-  | 'exam'
-  | 'college'
-  | 'history'
-  | 'settings';
+export type DesktopSection = 'chat' | 'exam' | 'college' | 'settings';
 
 const CATEGORY_OPTIONS: CategoryKey[] = [
   'Academic',
@@ -137,29 +120,21 @@ interface DesktopWorkspaceProps {
 }
 
 const SECTION_META: Record<DesktopSection, { title: string; subtitle: string }> = {
-  dashboard: {
-    title: 'Student Dashboard',
-    subtitle: 'Campus queries, verified circulars, and university exam preparation',
-  },
   chat: {
     title: 'AI Assistant',
     subtitle: 'Conversational campus guide, live research, and marks-structured answers',
   },
   exam: {
-    title: 'Exam Preparation Studio',
+    title: 'Exam Preparation',
     subtitle: '2, 5, 10 & 15-mark answer builder, study PDFs, and saved revision notes',
   },
   college: {
-    title: 'College Information & Knowledge Base',
-    subtitle: 'Official FAQs, examination circulars, institutional PDFs, and admin controls',
-  },
-  history: {
-    title: 'Chat History',
-    subtitle: 'Review, resume, rename, or organize your previous query sessions',
+    title: 'College Information',
+    subtitle: 'Official FAQs, examination circulars, and institutional PDFs',
   },
   settings: {
-    title: 'Settings & Student Profile',
-    subtitle: 'Voice language, default answer formatting, search strategy, and account',
+    title: 'Settings',
+    subtitle: 'Voice language, default answer formatting, search strategy, and workspace info',
   },
 };
 
@@ -221,12 +196,6 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
 }) => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const [heroImgFailed, setHeroImgFailed] = useState(false);
-
-  // Dashboard interactive state
-  const [dashQuery, setDashQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<CollegeCategory | null>(null);
-  const dashImageInputRef = useRef<HTMLInputElement | null>(null);
 
   // Exam studio state
   const [examQuestion, setExamQuestion] = useState('');
@@ -267,13 +236,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
   const [noticeSource, setNoticeSource] = useState('');
   const [noticeBody, setNoticeBody] = useState('');
 
-  // History page & sidebar search, inline rename, and delete confirmation
-  const [historySearch, setHistorySearch] = useState('');
-  const [editingConvId, setEditingConvId] = useState<string | null>(null);
-  const [editingConvTitle, setEditingConvTitle] = useState('');
-  const [historyConfirmDeleteId, setHistoryConfirmDeleteId] = useState<string | null>(null);
-  const [historyConfirmClearAll, setHistoryConfirmClearAll] = useState(false);
-
+  // Sidebar search, inline rename, and delete confirmation
   const [sidebarSearch, setSidebarSearch] = useState('');
   const [sidebarEditingId, setSidebarEditingId] = useState<string | null>(null);
   const [sidebarEditingTitle, setSidebarEditingTitle] = useState('');
@@ -284,11 +247,6 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
     setAvatarFailed(false);
   }, [userPhotoUrl]);
 
-  const firstName = useMemo(() => {
-    if (!userName) return 'Student';
-    return userName.split(' ')[0] || 'Student';
-  }, [userName]);
-
   const userInitials = useMemo(() => {
     const base = userName || userEmail || 'Student';
     return base
@@ -297,23 +255,6 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
       .map((p) => p[0]?.toUpperCase() || '')
       .join('');
   }, [userName, userEmail]);
-
-  const renderCategoryIcon = (key: CategoryKey) => {
-    switch (key) {
-      case 'Academic':
-        return <SmartRobotIcon />;
-      case 'Examination':
-        return <EmailMailboxIcon />;
-      case 'Admission':
-        return <StudyBooksIcon />;
-      case 'Administrative':
-        return <TaskCheckIcon />;
-      case 'Attendance':
-        return <FlameTranslateIcon />;
-      case 'Placement':
-        return <FolderArchiveIcon />;
-    }
-  };
 
   const filteredFaqs = useMemo(() => {
     const q = kbQuery.trim().toLowerCase();
@@ -373,14 +314,6 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
     );
   }, [studyNotes, notesSearch]);
 
-  const filteredConversations = useMemo(
-    () =>
-      conversations.filter((c) =>
-        conversationMatchesSearch(c, historySearch, messagesByConv?.[c.id])
-      ),
-    [conversations, historySearch, messagesByConv]
-  );
-
   const filteredSidebarConversations = useMemo(
     () =>
       conversations.filter((c) =>
@@ -388,15 +321,6 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
       ),
     [conversations, sidebarSearch, messagesByConv]
   );
-
-  const handleDashboardAsk = (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = dashQuery.trim();
-    if (!q || isGenerating) return;
-    setDashQuery('');
-    onSelectSection('chat');
-    onSendMessage(q);
-  };
 
   const handleExamAsk = (e: React.FormEvent) => {
     e.preventDefault();
@@ -556,18 +480,6 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
     icon: React.ReactNode;
   }> = [
     {
-      id: 'dashboard',
-      label: 'Dashboard',
-      icon: (
-        <svg width="17" height="17" viewBox="0 0 20 20" fill="none">
-          <rect x="3" y="3" width="6" height="6" rx="1.6" stroke="currentColor" strokeWidth="1.6" />
-          <rect x="11" y="3" width="6" height="6" rx="1.6" stroke="currentColor" strokeWidth="1.6" />
-          <rect x="3" y="11" width="6" height="6" rx="1.6" stroke="currentColor" strokeWidth="1.6" />
-          <rect x="11" y="11" width="6" height="6" rx="1.6" stroke="currentColor" strokeWidth="1.6" />
-        </svg>
-      ),
-    },
-    {
       id: 'chat',
       label: 'AI Assistant',
       icon: (
@@ -607,17 +519,6 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
       ),
     },
     {
-      id: 'history',
-      label: 'Chat History',
-      badge: conversations.length > 0 ? conversations.length : undefined,
-      icon: (
-        <svg width="17" height="17" viewBox="0 0 20 20" fill="none">
-          <circle cx="10" cy="10" r="6.5" stroke="currentColor" strokeWidth="1.6" />
-          <path d="M10 6.5V10L12.5 11.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
-      ),
-    },
-    {
       id: 'settings',
       label: 'Settings',
       icon: (
@@ -638,30 +539,30 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
 
   return (
     <div className="h-[100dvh] w-full flex overflow-hidden arobix-canvas-bg text-[#141414]">
-      {/* COLLAPSIBLE DESKTOP SIDEBAR */}
+      {/* SINGLE UNIFIED DESKTOP SIDEBAR */}
       <aside
         aria-label="Desktop primary navigation"
         className={`${
-          sidebarCollapsed ? 'w-[78px]' : 'w-[252px]'
-        } shrink-0 h-full bg-[#FAF7EB]/95 backdrop-blur-md border-r border-black/[0.07] flex flex-col justify-between transition-[width] duration-200`}
+          sidebarCollapsed ? 'w-[76px]' : 'w-[272px]'
+        } shrink-0 h-full bg-[#FAF5E4]/95 backdrop-blur-md border-r border-[#E6DEC8] flex flex-col justify-between transition-[width] duration-200`}
       >
-        <div className="p-3.5 space-y-4 overflow-y-auto no-scrollbar">
+        <div className="p-3.5 flex-1 min-h-0 flex flex-col gap-3.5">
           {/* Brand Logo + Collapse Toggle */}
-          <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center justify-between gap-2 px-1 shrink-0">
             <button
               type="button"
-              onClick={() => onSelectSection('dashboard')}
+              onClick={() => onSelectSection('chat')}
               className="flex items-center gap-2.5 min-w-0 cursor-pointer"
             >
-              <div className="w-10 h-10 rounded-full bg-white border border-black/[0.06] flex items-center justify-center shrink-0 shadow-xs">
-                <ArobixLogo size={20} />
+              <div className="w-9 h-9 rounded-full bg-[#FFFEFA] border border-[#E5DCC4] flex items-center justify-center shrink-0">
+                <ArobixLogo size={18} />
               </div>
               {!sidebarCollapsed && (
                 <div className="text-left min-w-0">
                   <p className="text-[15px] font-bold tracking-[-0.02em] text-[#141414] whitespace-nowrap">
                     Arobix
                   </p>
-                  <p className="text-[11px] text-[#555558] whitespace-nowrap">
+                  <p className="text-[11px] text-[#5E5C54] whitespace-nowrap">
                     Student Query AI
                   </p>
                 </div>
@@ -673,7 +574,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
               onClick={() => setSidebarCollapsed((prev) => !prev)}
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="w-8 h-8 rounded-full bg-white/80 hover:bg-white border border-black/[0.06] flex items-center justify-center text-[#555558] hover:text-[#141414] shrink-0 transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full bg-[#FFFEFA]/90 hover:bg-[#FFFEFA] border border-[#E5DCC4] flex items-center justify-center text-[#555558] hover:text-[#141414] shrink-0 transition-colors cursor-pointer"
             >
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
                 {sidebarCollapsed ? (
@@ -697,8 +598,31 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
             </button>
           </div>
 
-          {/* Primary Nav Links */}
-          <nav className="space-y-1">
+          {/* Single Prominent New Chat Action */}
+          <button
+            type="button"
+            onClick={() => {
+              onStartNewChat();
+              onSelectSection('chat');
+            }}
+            title="New Chat"
+            className={`shrink-0 h-[40px] rounded-2xl bg-[#141414] text-white text-[13px] font-medium hover:bg-[#26262B] transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+              sidebarCollapsed ? 'w-full px-0' : 'w-full px-3.5'
+            }`}
+          >
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M8 3.2V12.8M3.2 8H12.8"
+                stroke="#FCE573"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+              />
+            </svg>
+            {!sidebarCollapsed && <span className="whitespace-nowrap">New Chat</span>}
+          </button>
+
+          {/* Simplified Primary Nav Links */}
+          <nav className="space-y-1 shrink-0">
             {navItems.map((item) => {
               const isActive = activeSection === item.id;
               return (
@@ -707,24 +631,22 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                   type="button"
                   onClick={() => onSelectSection(item.id)}
                   title={sidebarCollapsed ? item.label : undefined}
-                  className={`w-full h-[42px] px-3 rounded-2xl flex items-center justify-between gap-2 text-[13px] font-medium transition-colors cursor-pointer ${
+                  className={`w-full h-[40px] px-3 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium transition-colors cursor-pointer ${
                     isActive
-                      ? 'bg-[#0B0B0D] text-white shadow-sm'
-                      : 'text-[#424246] hover:bg-white/80 hover:text-[#141414]'
+                      ? 'bg-[#FFFEFA] text-[#141414] border border-[#E2D8BE] font-semibold shadow-[0_2px_8px_-4px_rgba(110,88,36,0.18)]'
+                      : 'text-[#424246] hover:bg-[#FFFEFA]/70 hover:text-[#141414]'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <span className="shrink-0">{item.icon}</span>
+                    <span className={`shrink-0 ${isActive ? 'text-[#EE3D1D]' : ''}`}>
+                      {item.icon}
+                    </span>
                     {!sidebarCollapsed && (
                       <span className="whitespace-nowrap truncate">{item.label}</span>
                     )}
                   </span>
                   {!sidebarCollapsed && item.badge !== undefined && (
-                    <span
-                      className={`text-[11px] tabular-nums px-2 py-0.5 rounded-full ${
-                        isActive ? 'bg-white/20 text-white' : 'bg-[#EFE9D5] text-[#45454A]'
-                      }`}
-                    >
+                    <span className="text-[11px] tabular-nums px-2 py-0.5 rounded-full bg-[#FCE573]/70 text-[#2C2814]">
                       {item.badge}
                     </span>
                   )}
@@ -733,83 +655,77 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
             })}
           </nav>
 
-          {/* Quick Recent Conversations inside Sidebar */}
+          {/* Single Source of Truth for Conversation Search & Previous Conversations */}
           {!sidebarCollapsed && (
-            <div className="pt-3 border-t border-black/[0.06] space-y-2">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#66666A]">
-                  Recent Chats
+            <div className="pt-3 border-t border-[#E6DEC8] flex-1 min-h-0 flex flex-col gap-2">
+              <div className="flex items-center justify-between px-1 shrink-0">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#5E5C54]">
+                  Previous Chats ({conversations.length})
                 </span>
-                <button
-                  type="button"
-                  onClick={() => onStartNewChat()}
-                  className="text-[11px] font-semibold text-[#141414] hover:underline cursor-pointer"
-                >
-                  + New
-                </button>
+                {conversations.length > 0 && onClearAllHistory && !sidebarConfirmClearAll && (
+                  <button
+                    type="button"
+                    onClick={() => setSidebarConfirmClearAll(true)}
+                    className="text-[11px] font-medium text-[#B91C1C] hover:underline cursor-pointer"
+                  >
+                    Clear History
+                  </button>
+                )}
               </div>
+
               <input
                 type="search"
                 value={sidebarSearch}
                 onChange={(e) => setSidebarSearch(e.target.value)}
-                placeholder="Search chats..."
-                className="w-full h-[32px] rounded-full bg-white/85 px-3 text-[11.5px] text-[#141414] placeholder:text-[#78787D] border border-black/[0.05] focus:outline-none focus:ring-1 focus:ring-black/15"
+                placeholder="Search conversations..."
+                className="shrink-0 w-full h-[34px] rounded-xl bg-[#FFFEFA] px-3 text-[12px] text-[#141414] placeholder:text-[#78746A] border border-[#E5DCC4] focus:outline-none focus:ring-1 focus:ring-[#C9B789]"
               />
-              {conversations.length > 0 && onClearAllHistory && (
-                sidebarConfirmClearAll ? (
-                  <div className="rounded-xl bg-red-50 border border-red-200 p-2 space-y-1.5">
-                    <p className="text-[10.5px] font-semibold text-[#B91C1C]">
-                      Clear all {conversations.length} chats?
-                    </p>
-                    <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setSidebarConfirmClearAll(false)}
-                        className="px-2 py-0.5 rounded-full bg-white text-[10.5px] font-medium text-[#555558] cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await onClearAllHistory();
-                          setSidebarConfirmClearAll(false);
-                          setSidebarConfirmDeleteId(null);
-                        }}
-                        className="px-2 py-0.5 rounded-full bg-[#B91C1C] text-white text-[10.5px] font-medium cursor-pointer"
-                      >
-                        Clear All
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between px-1">
-                    <span className="text-[10px] text-[#66666A] tabular-nums">
-                      {filteredSidebarConversations.length} saved
-                    </span>
+
+              {sidebarConfirmClearAll && conversations.length > 0 && onClearAllHistory && (
+                <div className="shrink-0 rounded-xl bg-red-50 border border-red-200 p-2.5 space-y-1.5">
+                  <p className="text-[11px] font-semibold text-[#B91C1C]">
+                    Clear all {conversations.length} saved chats?
+                  </p>
+                  <div className="flex items-center justify-end gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setSidebarConfirmClearAll(true)}
-                      className="text-[10px] font-medium text-[#B91C1C] hover:underline cursor-pointer"
+                      onClick={() => setSidebarConfirmClearAll(false)}
+                      className="px-2.5 py-1 rounded-lg bg-white text-[11px] font-medium text-[#555558] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onClearAllHistory();
+                        setSidebarConfirmClearAll(false);
+                        setSidebarConfirmDeleteId(null);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[#B91C1C] text-white text-[11px] font-medium cursor-pointer"
                     >
                       Clear All
                     </button>
                   </div>
-                )
+                </div>
               )}
-              {filteredSidebarConversations.length === 0 ? (
-                <p className="px-1 text-[11.5px] text-[#66666A] leading-snug">
-                  {sidebarSearch.trim() ? 'No matching chats.' : 'No saved threads yet.'}
-                </p>
-              ) : (
-                <div className="max-h-[250px] overflow-y-auto no-scrollbar space-y-1">
-                  {filteredSidebarConversations.map((c) => {
+
+              <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar space-y-1 pr-0.5">
+                {filteredSidebarConversations.length === 0 ? (
+                  <p className="px-1 py-4 text-[12px] text-[#66666A] text-center leading-snug">
+                    {sidebarSearch.trim()
+                      ? 'No matching conversations.'
+                      : 'No saved conversations yet.'}
+                  </p>
+                ) : (
+                  filteredSidebarConversations.map((c) => {
                     const selected = activeSection === 'chat' && c.id === activeConversationId;
                     return (
                       <div
                         key={c.id}
                         className={`rounded-xl px-2.5 py-2 transition-colors ${
-                          selected ? 'bg-[#EFF3E4]' : 'hover:bg-white/70'
+                          selected
+                            ? 'bg-[#EEF4DE] border border-[#CBD9AA]'
+                            : 'hover:bg-[#FFFEFA]/80'
                         }`}
                       >
                         {sidebarEditingId === c.id ? (
@@ -827,26 +743,26 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                               type="text"
                               value={sidebarEditingTitle}
                               onChange={(e) => setSidebarEditingTitle(e.target.value)}
-                              className="flex-1 min-w-0 bg-white rounded-lg px-2 py-1 text-[11.5px] focus:outline-none"
+                              className="flex-1 min-w-0 bg-white border border-[#E2D8BE] rounded-lg px-2 py-1 text-[11.5px] focus:outline-none"
                               autoFocus
                             />
                             <button
                               type="submit"
-                              className="px-2 py-1 rounded-lg bg-[#0B0B0D] text-white text-[10.5px] font-medium cursor-pointer"
+                              className="px-2 py-1 rounded-lg bg-[#141414] text-white text-[10.5px] font-medium cursor-pointer"
                             >
                               Save
                             </button>
                           </form>
                         ) : sidebarConfirmDeleteId === c.id ? (
                           <div className="space-y-1.5">
-                            <p className="text-[10.5px] font-semibold text-[#B91C1C] truncate">
+                            <p className="text-[11px] font-semibold text-[#B91C1C] truncate">
                               Delete &ldquo;{c.title}&rdquo;?
                             </p>
                             <div className="flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => setSidebarConfirmDeleteId(null)}
-                                className="px-2 py-0.5 rounded-full bg-white text-[10px] font-medium text-[#555558] cursor-pointer"
+                                className="px-2 py-0.5 rounded-lg bg-white text-[10.5px] font-medium text-[#555558] cursor-pointer"
                               >
                                 Cancel
                               </button>
@@ -856,14 +772,14 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                                   await onDeleteConversation(c.id);
                                   setSidebarConfirmDeleteId(null);
                                 }}
-                                className="px-2 py-0.5 rounded-full bg-[#B91C1C] text-white text-[10px] font-medium cursor-pointer"
+                                className="px-2 py-0.5 rounded-lg bg-[#B91C1C] text-white text-[10.5px] font-medium cursor-pointer"
                               >
                                 Delete
                               </button>
                             </div>
                           </div>
                         ) : (
-                          <div className="space-y-1">
+                          <div className="group space-y-1">
                             <button
                               type="button"
                               onClick={() => {
@@ -873,14 +789,14 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                               }}
                               className="w-full text-left cursor-pointer"
                             >
-                              <p className="text-[12px] font-medium text-[#141414] truncate">
+                              <p className="text-[12.5px] font-medium text-[#141414] truncate">
                                 {c.title}
                               </p>
-                              <p className="text-[10.5px] text-[#66666A] tabular-nums">
+                              <p className="text-[10.5px] text-[#5E5C54] tabular-nums">
                                 {c.messageCount} messages
                               </p>
                             </button>
-                            <div className="flex items-center justify-end gap-2.5 text-[10px]">
+                            <div className="flex items-center justify-end gap-2.5 text-[10.5px]">
                               <button
                                 type="button"
                                 onClick={() => {
@@ -904,20 +820,20 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                         )}
                       </div>
                     );
-                  })}
-                </div>
-              )}
+                  })
+                )}
+              </div>
             </div>
           )}
         </div>
 
-        {/* Bottom Student Profile Card */}
-        <div className="p-3 border-t border-black/[0.06]">
+        {/* Bottom Student Profile Shortcut */}
+        <div className="p-3 border-t border-[#E6DEC8] shrink-0">
           <button
             type="button"
             onClick={() => onSelectSection('settings')}
             title="Student Profile & Settings"
-            className="w-full rounded-2xl bg-white/85 hover:bg-white border border-black/[0.05] p-2.5 flex items-center gap-2.5 transition-colors text-left cursor-pointer"
+            className="w-full rounded-xl bg-[#FFFEFA]/90 hover:bg-[#FFFEFA] border border-[#E5DCC4] p-2 flex items-center gap-2.5 transition-colors text-left cursor-pointer"
           >
             {userPhotoUrl && !avatarFailed ? (
               <img
@@ -925,17 +841,17 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                 alt={userName || 'Student profile'}
                 referrerPolicy="no-referrer"
                 onError={() => setAvatarFailed(true)}
-                className="w-9 h-9 rounded-full object-cover shrink-0 border border-black/10"
+                className="w-8 h-8 rounded-full object-cover shrink-0 border border-[#E2D7BA]"
               />
             ) : !avatarFailed ? (
               <img
                 src={defaultAvatarImg}
                 alt="Student profile"
                 onError={() => setAvatarFailed(true)}
-                className="w-9 h-9 rounded-full object-cover shrink-0 border border-black/10"
+                className="w-8 h-8 rounded-full object-cover shrink-0 border border-[#E2D7BA]"
               />
             ) : (
-              <div className="w-9 h-9 rounded-full bg-[#FCE573] text-[#141414] text-[12px] font-bold flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-full bg-[#FCE573] text-[#141414] text-[11px] font-bold flex items-center justify-center shrink-0">
                 {userInitials || 'ST'}
               </div>
             )}
@@ -945,8 +861,8 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                 <p className="text-[12.5px] font-semibold text-[#141414] truncate">
                   {userName || 'Student Workspace'}
                 </p>
-                <p className="text-[11px] text-[#66666A] truncate">
-                  College &amp; Exam Prep
+                <p className="text-[11px] text-[#5E5C54] truncate">
+                  Preferences &amp; Defaults
                 </p>
               </div>
             )}
@@ -954,37 +870,32 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
         </div>
       </aside>
 
-      {/* MAIN DESKTOP AREA (Top Horizontal Header + Section Canvas) */}
+      {/* MAIN DESKTOP AREA */}
       <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
-        {/* Clean 3-Zone Top Desktop Navbar */}
-        <header className="h-[64px] shrink-0 px-6 xl:px-8 bg-[#FAF7EB]/80 backdrop-blur-md border-b border-black/[0.06] flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-[18px] font-bold tracking-[-0.02em] text-[#141414] truncate">
-              {meta.title}
-            </h1>
-            <p className="text-[12px] text-[#555558] truncate">{meta.subtitle}</p>
-          </div>
+        {activeSection !== 'chat' && (
+          <header className="h-[60px] shrink-0 px-6 xl:px-8 bg-[#FAF5E4]/85 backdrop-blur-md border-b border-[#E6DEC8] flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <h1 className="text-[17px] font-bold tracking-[-0.02em] text-[#141414] truncate">
+                {meta.title}
+              </h1>
+              <p className="text-[12px] text-[#555558] truncate">{meta.subtitle}</p>
+            </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                onStartNewChat();
-                onSelectSection('chat');
-              }}
-              className="h-[38px] px-4 rounded-full bg-[#0B0B0D] text-white text-[12.5px] font-medium hover:bg-[#1E1E22] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={() => onSelectSection('chat')}
+              className="h-[36px] px-4 rounded-full bg-[#FFFEFA] border border-[#E2D8BE] text-[#141414] text-[12.5px] font-medium hover:bg-[#FDF6D7] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              + New Chat
+              Back to AI Assistant
             </button>
-          </div>
-        </header>
+          </header>
+        )}
 
         {/* Workspace Canvas */}
         {activeSection === 'chat' ? (
-          <div className="flex-1 min-h-0 p-4 xl:p-5 overflow-hidden">
-            <div className="h-full max-w-[1440px] mx-auto">
+          <div className="flex-1 min-h-0 p-3 xl:p-4 overflow-hidden">
+            <div className="h-full max-w-[1320px] mx-auto">
               <DesktopChatView
-                conversations={conversations}
                 activeConversationId={activeConversationId}
                 conversationTitle={conversationTitle}
                 activeCategory={activeCategory}
@@ -1012,517 +923,16 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                 onUploadStudyPdf={onUploadStudyMaterial}
                 onRetryLast={onRetryLast}
                 onNewChat={() => onStartNewChat()}
-                onSelectConversation={(id) => onSelectConversation(id)}
                 onRenameChat={onRenameConversation}
                 onDeleteChat={onDeleteConversation}
-                messagesByConv={messagesByConv}
-                onClearAllHistory={onClearAllHistory}
               />
             </div>
           </div>
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto px-6 xl:px-8 py-6">
-            <div className="max-w-[1440px] mx-auto space-y-6">
+            <div className="max-w-[1320px] mx-auto space-y-6">
 
-              {/* 1. DESKTOP DASHBOARD */}
-              {activeSection === 'dashboard' && (
-                <>
-                  {/* Top 12-Col Asymmetric Split: Welcome & Quick Ask Composer + 3D Robot Card */}
-                  <section className="grid grid-cols-12 gap-5 items-stretch">
-                    <div className="col-span-8 rounded-[28px] arobix-onboarding-bg border border-black/[0.06] arobix-panel-shadow p-6 xl:p-7 flex flex-col justify-between gap-5">
-                      <div className="space-y-2.5">
-                        <p className="text-[12px] font-medium text-[#555558]">
-                          Academic &amp; Campus Query Assistant · English, Hindi &amp; Marathi
-                        </p>
-                        <h2 className="text-[28px] xl:text-[32px] leading-[1.14] tracking-[-0.025em] font-bold text-[#141414]">
-                          Hi, {firstName}! How can I assist your studies today?
-                        </h2>
-                        <p className="text-[13.5px] leading-[1.55] text-[#555558] max-w-[640px]">
-                          Get instant verified answers on exam schedules, hall tickets, fees, and admissions—or generate structured 2, 5, 10 &amp; 15-mark university answers with live web research and source citations.
-                        </p>
-                      </div>
 
-                      {/* Working Ask-AI Input Composer right on Desktop Dashboard */}
-                      <form onSubmit={handleDashboardAsk} className="space-y-2.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="inline-flex items-center p-0.5 rounded-full bg-white/85 border border-black/[0.05]">
-                            {(
-                              [
-                                { id: 'auto', label: 'Auto Mode' },
-                                { id: 'normal', label: 'College Queries' },
-                                { id: 'exam', label: 'Exam Prep' },
-                              ] as const
-                            ).map((m) => (
-                              <button
-                                key={m.id}
-                                type="button"
-                                onClick={() => onChatModeChange(m.id)}
-                                className={`px-3 py-1 rounded-full text-[11.5px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                                  chatMode === m.id
-                                    ? 'bg-[#0B0B0D] text-white'
-                                    : 'text-[#555558] hover:text-[#141414]'
-                                }`}
-                              >
-                                {m.label}
-                              </button>
-                            ))}
-                          </div>
-
-                          <select
-                            aria-label="Quick answer marks format"
-                            value={marksFormat}
-                            onChange={(e) => onMarksFormatChange(e.target.value as MarksFormat)}
-                            className="h-[30px] rounded-full bg-white/90 border border-black/[0.06] px-3 text-[11.5px] font-medium text-[#141414] focus:outline-none cursor-pointer"
-                          >
-                            {MARKS_FORMAT_OPTIONS.map((fmt) => (
-                              <option key={fmt} value={fmt}>
-                                {fmt === 'Auto' ? 'Auto Marks' : fmt}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="flex items-center gap-2.5">
-                          <input
-                            ref={dashImageInputRef}
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp"
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) {
-                                onAttachImage(file);
-                                onSelectSection('chat');
-                                e.target.value = '';
-                              }
-                            }}
-                          />
-                          <input
-                            type="text"
-                            value={dashQuery}
-                            onChange={(e) => setDashQuery(e.target.value)}
-                            placeholder="Ask a college question or university exam topic (e.g. Explain MVC architecture for 10 marks)..."
-                            className="flex-1 min-w-0 h-[46px] rounded-full bg-white border border-black/[0.08] px-5 text-[13.5px] text-[#141414] placeholder:text-[#78787D] focus:outline-none focus:ring-2 focus:ring-black/15"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => dashImageInputRef.current?.click()}
-                            title="Upload circular or timetable image"
-                            aria-label="Upload notice image"
-                            className="w-[46px] h-[46px] rounded-full bg-white border border-black/[0.08] hover:bg-[#FAF8EE] flex items-center justify-center text-[#141414] shrink-0 transition-colors cursor-pointer"
-                          >
-                            <svg width="17" height="17" viewBox="0 0 20 20" fill="none">
-                              <path
-                                d="M3.5 7.5C3.5 6.39543 4.39543 5.5 5.5 5.5H7.2L8.3 4H11.7L12.8 5.5H14.5C15.6046 5.5 16.5 6.39543 16.5 7.5V14.5C16.5 15.6046 15.6046 16.5 14.5 16.5H5.5C4.39543 16.5 3.5 15.6046 3.5 14.5V7.5Z"
-                                stroke="currentColor"
-                                strokeWidth="1.5"
-                                strokeLinejoin="round"
-                              />
-                              <circle cx="10" cy="10.8" r="2.4" stroke="currentColor" strokeWidth="1.5" />
-                            </svg>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onSelectSection('chat')}
-                            title="Open Voice & AI Assistant"
-                            aria-label="Open voice assistant"
-                            className="w-[46px] h-[46px] rounded-full bg-[#FCE573] hover:bg-[#F7DC59] flex items-center justify-center text-[#141414] shrink-0 transition-colors cursor-pointer"
-                          >
-                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
-                              <rect x="9" y="3.5" width="6" height="10.5" rx="3" stroke="currentColor" strokeWidth="1.8" />
-                              <path
-                                d="M6.2 10.5C6.2 13.7033 8.79675 16.3 12 16.3C15.2033 16.3 17.8 13.7033 17.8 10.5"
-                                stroke="currentColor"
-                                strokeWidth="1.8"
-                                strokeLinecap="round"
-                              />
-                              <path d="M12 16.5V20" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                            </svg>
-                          </button>
-                          <button
-                            type="submit"
-                            disabled={!dashQuery.trim() || isGenerating}
-                            className="h-[46px] px-5 rounded-full bg-[#0B0B0D] text-white text-[13px] font-medium hover:bg-[#1E1E22] disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                          >
-                            Ask AI
-                          </button>
-                        </div>
-                      </form>
-
-                      {/* Unboxed KPI Strip */}
-                      <div className="pt-3.5 border-t border-black/[0.07] grid grid-cols-4 gap-4">
-                        <div>
-                          <p className="text-[20px] font-bold text-[#141414] tabular-nums">
-                            {faqs.length}
-                          </p>
-                          <p className="text-[11.5px] text-[#555558]">Verified FAQs</p>
-                        </div>
-                        <div>
-                          <p className="text-[20px] font-bold text-[#141414] tabular-nums">
-                            {notices.length}
-                          </p>
-                          <p className="text-[11.5px] text-[#555558]">Official Notices</p>
-                        </div>
-                        <div>
-                          <p className="text-[20px] font-bold text-[#141414] tabular-nums">
-                            {documents.length + studyMaterials.length}
-                          </p>
-                          <p className="text-[11.5px] text-[#555558]">Indexed PDFs</p>
-                        </div>
-                        <div>
-                          <p className="text-[20px] font-bold text-[#141414] tabular-nums">
-                            {studyNotes.length}
-                          </p>
-                          <p className="text-[11.5px] text-[#555558]">Saved Study Notes</p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Right Hero Robot Card */}
-                    <div className="col-span-4 rounded-[28px] bg-[#F5EFE0] border border-black/[0.06] arobix-panel-shadow overflow-hidden relative min-h-[280px] flex flex-col justify-end">
-                      {!heroImgFailed ? (
-                        <img
-                          src={heroRobotImg}
-                          alt="Arobix 3D college student query assistant"
-                          onError={() => setHeroImgFailed(true)}
-                          className="absolute inset-0 w-full h-full object-cover object-top"
-                        />
-                      ) : (
-                        <div className="absolute inset-0 bg-gradient-to-b from-[#FAF7EB] to-[#E6D8BA] flex items-center justify-center">
-                          <span className="text-[14px] font-semibold text-[#3B3529]">
-                            Arobix Assistant
-                          </span>
-                        </div>
-                      )}
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#141414]/75 via-[#141414]/30 to-transparent"
-                      />
-                      <div className="relative z-10 p-5 flex items-center gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => onSelectSection('chat')}
-                          className="flex-1 h-[42px] rounded-full bg-[#0B0B0D] text-white text-[12.5px] font-medium hover:bg-[#1E1E22] whitespace-nowrap transition-colors cursor-pointer"
-                        >
-                          Open AI Assistant
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onSelectSection('exam')}
-                          className="h-[42px] px-4 rounded-full bg-white/95 text-[#141414] text-[12.5px] font-medium hover:bg-white whitespace-nowrap transition-colors cursor-pointer"
-                        >
-                          Exam Studio
-                        </button>
-                      </div>
-                    </div>
-                  </section>
-
-                  {/* Middle Grid: 6 College Query Categories */}
-                  <section className="space-y-3.5">
-                    <div className="flex items-center justify-between gap-4">
-                      <div>
-                        <h2 className="text-[17px] font-bold text-[#141414]">
-                          College Query Categories
-                        </h2>
-                        <p className="text-[12.5px] text-[#555558]">
-                          Click any department to preview verified FAQs and suggested student queries
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onSelectSection('college')}
-                        className="text-[12.5px] font-semibold text-[#141414] hover:underline whitespace-nowrap cursor-pointer"
-                      >
-                        Explore Knowledge Base →
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-4">
-                      {COLLEGE_CATEGORIES.map((cat) => {
-                        const isSelected = selectedCategory?.id === cat.id;
-                        return (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            onClick={() =>
-                              setSelectedCategory((prev) => (prev?.id === cat.id ? null : cat))
-                            }
-                            style={{ backgroundColor: cat.bgColor }}
-                            className={`rounded-[22px] p-5 min-h-[144px] text-left flex flex-col justify-between transition-all cursor-pointer border ${
-                              isSelected
-                                ? 'border-[#0B0B0D] ring-2 ring-[#0B0B0D]/15 -translate-y-0.5'
-                                : 'border-black/[0.04] hover:-translate-y-0.5'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              {renderCategoryIcon(cat.key)}
-                              <span className="text-[11px] font-medium text-[#3A3A3D] bg-white/55 px-2.5 py-0.5 rounded-full">
-                                {cat.subtopics.length} topics
-                              </span>
-                            </div>
-                            <div className="mt-3">
-                              <h3 className="text-[15px] font-bold text-[#141414] leading-snug">
-                                {cat.title}
-                              </h3>
-                              <p className="text-[12px] text-[#45454A] leading-relaxed mt-1 line-clamp-2">
-                                {cat.description}
-                              </p>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Expandable Category Detail Panel */}
-                    {selectedCategory && (
-                      <div className="rounded-[24px] bg-white border border-black/[0.06] arobix-panel-shadow p-5 space-y-4">
-                        <div className="flex items-center justify-between gap-4">
-                          <div>
-                            <h3 className="text-[16px] font-bold text-[#141414]">
-                              {selectedCategory.title}
-                            </h3>
-                            <p className="text-[12px] text-[#555558]">
-                              {selectedCategory.subtopics.join(' · ')}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onStartNewChat(selectedCategory.key);
-                                onSelectSection('chat');
-                              }}
-                              className="h-[36px] px-4 rounded-full bg-[#0B0B0D] text-white text-[12px] font-medium hover:bg-[#1E1E22] cursor-pointer"
-                            >
-                              Start {selectedCategory.key} Chat
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedCategory(null)}
-                              className="h-[36px] px-3.5 rounded-full bg-[#FAF8EE] text-[#141414] text-[12px] font-medium cursor-pointer"
-                            >
-                              Close
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                          <div className="space-y-2">
-                            <p className="text-[11.5px] font-semibold uppercase tracking-wide text-[#66666A]">
-                              Suggested Questions
-                            </p>
-                            <div className="space-y-1.5">
-                              {selectedCategory.sampleQuestions.map((q) => (
-                                <button
-                                  key={q}
-                                  type="button"
-                                  onClick={() => {
-                                    onSelectSection('chat');
-                                    onSendMessage(q, selectedCategory.key);
-                                  }}
-                                  className="w-full rounded-xl bg-[#FAF8EE] hover:bg-[#EFE9D5] px-3.5 py-2.5 text-left text-[12.5px] text-[#141414] transition-colors cursor-pointer"
-                                >
-                                  {q}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div className="space-y-2">
-                            <p className="text-[11.5px] font-semibold uppercase tracking-wide text-[#66666A]">
-                              Verified {selectedCategory.key} FAQs
-                            </p>
-                            <div className="space-y-2">
-                              {faqs
-                                .filter((f) => f.category === selectedCategory.key)
-                                .slice(0, 2)
-                                .map((f) => (
-                                  <div
-                                    key={f.id}
-                                    className="rounded-xl bg-[#EFF3E4] px-3.5 py-2.5 space-y-1"
-                                  >
-                                    <p className="text-[12.5px] font-semibold text-[#141414]">
-                                      {f.question}
-                                    </p>
-                                    <p className="text-[11.5px] text-[#45454A] leading-relaxed">
-                                      {f.answer}
-                                    </p>
-                                  </div>
-                                ))}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </section>
-
-                  {/* Bottom 3-Column Row: Exam Prep Launcher + Recent Conversations + Top FAQs */}
-                  <section className="grid grid-cols-3 gap-4 items-stretch">
-                    {/* Card 1: Exam Preparation Launcher */}
-                    <div className="rounded-[24px] bg-white border border-black/[0.06] arobix-panel-shadow p-5 flex flex-col justify-between gap-4">
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-[15px] font-bold text-[#141414]">
-                            Exam Preparation
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={() => onSelectSection('exam')}
-                            className="text-[12px] font-semibold text-[#283B14] hover:underline cursor-pointer"
-                          >
-                            Open Studio →
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <select
-                            aria-label="Exam subject"
-                            value={academicContext.subject}
-                            onChange={(e) =>
-                              onAcademicContextChange({
-                                ...academicContext,
-                                subject: e.target.value,
-                              })
-                            }
-                            className="h-[34px] rounded-xl bg-[#FAF8EE] px-2.5 text-[12px] text-[#141414] focus:outline-none"
-                          >
-                            {ACADEMIC_SUBJECTS.map((s) => (
-                              <option key={s} value={s}>
-                                {s}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            aria-label="Exam marks format"
-                            value={marksFormat}
-                            onChange={(e) => onMarksFormatChange(e.target.value as MarksFormat)}
-                            className="h-[34px] rounded-xl bg-[#EFF3E4] px-2.5 text-[12px] font-semibold text-[#141414] focus:outline-none"
-                          >
-                            {MARKS_FORMAT_OPTIONS.map((fmt) => (
-                              <option key={fmt} value={fmt}>
-                                {fmt}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          {EXAM_SAMPLE_PROMPTS.slice(0, 3).map((prompt) => (
-                            <button
-                              key={prompt}
-                              type="button"
-                              onClick={() => {
-                                onChatModeChange('exam');
-                                onSelectSection('chat');
-                                onSendMessage(prompt, 'Academic');
-                              }}
-                              className="w-full rounded-xl bg-[#FAF8EE] hover:bg-[#F3EFE0] px-3 py-2 text-left text-[12px] text-[#141414] transition-colors cursor-pointer"
-                            >
-                              {prompt}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Card 2: Recent Conversations */}
-                    <div className="rounded-[24px] bg-white border border-black/[0.06] arobix-panel-shadow p-5 flex flex-col justify-between gap-4">
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-[15px] font-bold text-[#141414]">
-                            Recent Conversations
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={() => onSelectSection('history')}
-                            className="text-[12px] font-semibold text-[#141414] hover:underline cursor-pointer"
-                          >
-                            View All →
-                          </button>
-                        </div>
-
-                        {conversations.length === 0 ? (
-                          <div className="rounded-2xl bg-[#FAF8EE] p-4 space-y-2.5">
-                            <p className="text-[12.5px] text-[#555558] leading-relaxed">
-                              Start your first conversation and it will be saved automatically in your browser.
-                            </p>
-                          </div>
-                        ) : (
-                          <div className="space-y-2">
-                            {conversations.slice(0, 3).map((c) => (
-                              <button
-                                key={c.id}
-                                type="button"
-                                onClick={() => {
-                                  onSelectConversation(c.id);
-                                  onSelectSection('chat');
-                                }}
-                                className="w-full rounded-xl bg-[#FAF8EE] hover:bg-[#EFF3E4] px-3.5 py-2.5 text-left transition-colors cursor-pointer"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-[12.5px] font-semibold text-[#141414] truncate">
-                                    {c.title}
-                                  </span>
-                                  <span className="text-[11px] text-[#66666A] tabular-nums shrink-0">
-                                    {c.messageCount} msgs
-                                  </span>
-                                </div>
-                                {c.lastMessagePreview && (
-                                  <p className="text-[11.5px] text-[#555558] truncate mt-0.5">
-                                    {c.lastMessagePreview}
-                                  </p>
-                                )}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Card 3: Frequently Asked Questions */}
-                    <div className="rounded-[24px] bg-white border border-black/[0.06] arobix-panel-shadow p-5 flex flex-col justify-between gap-4">
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-[15px] font-bold text-[#141414]">
-                            Frequently Asked Questions
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCollegeTab('faqs');
-                              onSelectSection('college');
-                            }}
-                            className="text-[12px] font-semibold text-[#141414] hover:underline cursor-pointer"
-                          >
-                            All FAQs →
-                          </button>
-                        </div>
-
-                        <div className="space-y-2">
-                          {faqs.slice(0, 3).map((faq) => (
-                            <button
-                              key={faq.id}
-                              type="button"
-                              onClick={() => {
-                                onSelectSection('chat');
-                                onSendMessage(faq.question, faq.category);
-                              }}
-                              className="w-full rounded-xl bg-[#FAF8EE] hover:bg-[#EFF3E4] px-3.5 py-2.5 text-left transition-colors cursor-pointer"
-                            >
-                              <p className="text-[10.5px] font-semibold text-[#4B5542]">
-                                {faq.category}
-                              </p>
-                              <p className="text-[12.5px] font-medium text-[#141414] line-clamp-2 mt-0.5">
-                                {faq.question}
-                              </p>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  </section>
-                </>
-              )}
 
               {/* 2. EXAM PREPARATION STUDIO */}
               {activeSection === 'exam' && (
@@ -2493,217 +1903,7 @@ export const DesktopWorkspace: React.FC<DesktopWorkspaceProps> = ({
                 </section>
               )}
 
-              {/* 4. DESKTOP CHAT HISTORY */}
-              {activeSection === 'history' && (
-                <section className="rounded-[28px] bg-white border border-black/[0.06] arobix-panel-shadow p-6 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <h2 className="text-[17px] font-bold text-[#141414]">
-                        Saved Conversations ({conversations.length})
-                      </h2>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <input
-                        type="search"
-                        value={historySearch}
-                        onChange={(e) => setHistorySearch(e.target.value)}
-                        placeholder="Search titles & message content..."
-                        className="w-[260px] h-[38px] rounded-full bg-[#FAF8EE] px-4 text-[12.5px] focus:outline-none"
-                      />
-                      {conversations.length > 0 && onClearAllHistory && (
-                        <button
-                          type="button"
-                          onClick={() => setHistoryConfirmClearAll(true)}
-                          className="h-[38px] px-4 rounded-full bg-[#FAF8EE] hover:bg-red-50 text-[12.5px] font-medium text-[#B91C1C] cursor-pointer"
-                        >
-                          Clear All History
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onStartNewChat();
-                          onSelectSection('chat');
-                        }}
-                        className="h-[38px] px-4 rounded-full bg-[#0B0B0D] text-white text-[12.5px] font-medium cursor-pointer"
-                      >
-                        + New Chat
-                      </button>
-                    </div>
-                  </div>
-
-                  {historyConfirmClearAll && onClearAllHistory && (
-                    <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-[12.5px] font-medium text-[#B91C1C]">
-                        Delete all {conversations.length} saved conversations and messages permanently?
-                      </p>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setHistoryConfirmClearAll(false)}
-                          className="px-3.5 py-1.5 rounded-full bg-white text-[12px] font-medium text-[#555558] cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await onClearAllHistory();
-                            setHistoryConfirmClearAll(false);
-                            setHistoryConfirmDeleteId(null);
-                          }}
-                          className="px-3.5 py-1.5 rounded-full bg-[#B91C1C] text-white text-[12px] font-medium cursor-pointer"
-                        >
-                          Confirm Clear All
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {filteredConversations.length === 0 ? (
-                    <div className="rounded-2xl bg-[#FAF8EE] p-8 text-center text-[13px] text-[#555558]">
-                      {historySearch.trim()
-                        ? 'No conversations match your search.'
-                        : 'No conversations yet. Click "+ New Chat" to start a conversation.'}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 xl:grid-cols-3 gap-4">
-                      {filteredConversations.map((conv) => {
-                        const isActive = conv.id === activeConversationId;
-                        return (
-                          <div
-                            key={conv.id}
-                            className={`rounded-2xl p-4 border transition-colors flex flex-col justify-between gap-3 ${
-                              isActive
-                                ? 'bg-[#EFF3E4] border-[#283B14]/20'
-                                : 'bg-[#FAF8EE] border-black/[0.04]'
-                            }`}
-                          >
-                            {editingConvId === conv.id ? (
-                              <form
-                                onSubmit={async (e) => {
-                                  e.preventDefault();
-                                  if (editingConvTitle.trim()) {
-                                    await onRenameConversation(conv.id, editingConvTitle.trim());
-                                  }
-                                  setEditingConvId(null);
-                                }}
-                                className="flex items-center gap-2"
-                              >
-                                <input
-                                  type="text"
-                                  value={editingConvTitle}
-                                  onChange={(e) => setEditingConvTitle(e.target.value)}
-                                  className="flex-1 min-w-0 h-[34px] rounded-xl bg-white px-3 text-[12.5px] focus:outline-none"
-                                  autoFocus
-                                />
-                                <button
-                                  type="submit"
-                                  className="h-[34px] px-3 rounded-xl bg-[#0B0B0D] text-white text-[11.5px] font-medium cursor-pointer"
-                                >
-                                  Save
-                                </button>
-                              </form>
-                            ) : historyConfirmDeleteId === conv.id ? (
-                              <div className="space-y-2.5 py-1">
-                                <p className="text-[12.5px] font-semibold text-[#B91C1C]">
-                                  Delete &ldquo;{conv.title}&rdquo;?
-                                </p>
-                                <p className="text-[11.5px] text-[#555558]">
-                                  Other saved conversations will not be affected.
-                                </p>
-                                <div className="flex items-center justify-end gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => setHistoryConfirmDeleteId(null)}
-                                    className="px-3 py-1 rounded-full bg-white text-[11.5px] font-medium text-[#555558] cursor-pointer"
-                                  >
-                                    Cancel
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      await onDeleteConversation(conv.id);
-                                      setHistoryConfirmDeleteId(null);
-                                    }}
-                                    className="px-3 py-1 rounded-full bg-[#B91C1C] text-white text-[11.5px] font-medium cursor-pointer"
-                                  >
-                                    Delete
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    onSelectConversation(conv.id);
-                                    onSelectSection('chat');
-                                  }}
-                                  className="text-left space-y-1 cursor-pointer"
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-[13.5px] font-bold text-[#141414] truncate">
-                                      {conv.title}
-                                    </span>
-                                    <span className="text-[11px] text-[#66666A] tabular-nums shrink-0">
-                                      {conv.messageCount} msgs
-                                    </span>
-                                  </div>
-                                  {conv.category && (
-                                    <p className="text-[11px] font-semibold text-[#283B14]">
-                                      {conv.category}
-                                    </p>
-                                  )}
-                                  {conv.lastMessagePreview && (
-                                    <p className="text-[12px] text-[#555558] line-clamp-2">
-                                      {conv.lastMessagePreview}
-                                    </p>
-                                  )}
-                                </button>
-
-                                <div className="flex items-center justify-between pt-2 border-t border-black/[0.05] text-[11.5px]">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      onSelectConversation(conv.id);
-                                      onSelectSection('chat');
-                                    }}
-                                    className="font-semibold text-[#141414] hover:underline cursor-pointer"
-                                  >
-                                    Open Chat →
-                                  </button>
-                                  <div className="flex items-center gap-3">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setHistoryConfirmDeleteId(null);
-                                        setEditingConvId(conv.id);
-                                        setEditingConvTitle(conv.title);
-                                      }}
-                                      className="font-medium text-[#555558] hover:text-[#141414] cursor-pointer"
-                                    >
-                                      Rename
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setHistoryConfirmDeleteId(conv.id)}
-                                      className="font-medium text-[#B91C1C] hover:underline cursor-pointer"
-                                    >
-                                      Delete
-                                    </button>
-                                  </div>
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-              )}
 
               {/* 5. SETTINGS & STUDENT PROFILE */}
               {activeSection === 'settings' && (

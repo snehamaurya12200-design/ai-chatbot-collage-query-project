@@ -220,6 +220,13 @@ export const EXAM_SAMPLE_PROMPTS = [
   'Explain the working of ASP.NET request lifecycle.',
 ];
 
+export const CHAT_STARTER_PROMPTS = [
+  'When are End-Semester Exams scheduled and how do I download my hall ticket?',
+  'Explain MVC architecture with a diagram. (10 Marks)',
+  'Define PHP and explain its key features. (5 Marks)',
+  'What is the procedure for a Bonafide Certificate and placement eligibility?',
+];
+
 export const COLLEGE_CATEGORIES: CollegeCategory[] = [
   {
     id: 'cat_academic',

@@ -1,5 +1,7 @@
 import { ApiRequest, ApiResponse, handleApiParsePdf, sendJson } from '../serverHandlers.js';
 
+export const maxDuration = 60;
+
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
   try {
     await handleApiParsePdf(req, res);
@@ -7,7 +9,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     console.error('Unhandled /api/parse-pdf error:', err instanceof Error ? err.message : String(err));
     sendJson(res, 500, {
       success: false,
-      error: 'Failed to process the PDF document.',
+      errorCode: 'INTERNAL_ERROR',
+      error: 'Unexpected backend error while processing the PDF document.',
     });
   }
 }
